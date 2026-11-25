@@ -39,3 +39,8 @@ _probe_env.py
 *.db
 *.sql.gz
 
+
+# Server-only runtime data and backups
+/deploy/
+/mysql-data/
+*.bak
