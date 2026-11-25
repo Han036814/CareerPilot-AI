@@ -11,7 +11,7 @@ export interface ApiResponse<T = unknown> {
 
 const request = axios.create({
   baseURL: '/',
-  timeout: 20000,
+  timeout: 75000,
 })
 
 request.interceptors.request.use((config: InternalAxiosRequestConfig) => {

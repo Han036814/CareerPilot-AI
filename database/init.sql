@@ -212,8 +212,8 @@ CREATE TABLE IF NOT EXISTS job_applications (
   id             INT UNSIGNED NOT NULL AUTO_INCREMENT,
   user_id        INT UNSIGNED NOT NULL,
   -- job_id/resume_id stay signed INT to match existing job_positions.id / resumes.id
-  job_id         INT          NULL,
-  resume_id      INT          NULL,
+  job_id         INT UNSIGNED          NULL,
+  resume_id      INT UNSIGNED          NULL,
   company_name   VARCHAR(200) NOT NULL,
   job_title      VARCHAR(200) NOT NULL,
   location       VARCHAR(100) NULL,
@@ -258,8 +258,8 @@ CREATE TABLE IF NOT EXISTS application_status_history (
 CREATE TABLE IF NOT EXISTS mock_interviews (
   id                     INT UNSIGNED NOT NULL AUTO_INCREMENT,
   user_id                INT UNSIGNED NOT NULL,
-  resume_id              INT          NULL,
-  job_id                 INT          NULL,
+  resume_id              INT UNSIGNED          NULL,
+  job_id                 INT UNSIGNED          NULL,
   title                  VARCHAR(200) NOT NULL,
   interview_type         VARCHAR(32)  NOT NULL,
   difficulty             VARCHAR(16)  NOT NULL DEFAULT '中级',

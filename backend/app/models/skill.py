@@ -9,6 +9,7 @@ from sqlalchemy import (
     Text,
     func,
 )
+from sqlalchemy.dialects.mysql import INTEGER as MYSQL_INTEGER
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base
@@ -19,7 +20,7 @@ class UserSkill(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     user_id: Mapped[int] = mapped_column(
-        Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+        MYSQL_INTEGER(unsigned=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
     )
     skill_name: Mapped[str] = mapped_column(String(100), nullable=False)
     skill_canonical: Mapped[str] = mapped_column(String(100), nullable=False, index=True)
@@ -62,7 +63,7 @@ class SkillHistory(Base):
         Integer, ForeignKey("user_skills.id", ondelete="SET NULL"), nullable=True, index=True
     )
     user_id: Mapped[int] = mapped_column(
-        Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+        MYSQL_INTEGER(unsigned=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
     )
     skill_canonical: Mapped[str] = mapped_column(String(100), nullable=False, index=True)
     from_status: Mapped[str | None] = mapped_column(String(32), nullable=True)
@@ -80,7 +81,7 @@ class SkillGapAnalysis(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     user_id: Mapped[int] = mapped_column(
-        Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+        MYSQL_INTEGER(unsigned=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
     )
     resume_id: Mapped[int] = mapped_column(
         Integer, ForeignKey("resumes.id", ondelete="CASCADE"), nullable=False, index=True

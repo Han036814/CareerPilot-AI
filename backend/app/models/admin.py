@@ -13,6 +13,7 @@ from sqlalchemy import (
     Text,
     func,
 )
+from sqlalchemy.dialects.mysql import INTEGER as MYSQL_INTEGER
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base
@@ -50,7 +51,7 @@ class UserSubscription(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     user_id: Mapped[int] = mapped_column(
-        Integer, ForeignKey("users.id", ondelete="CASCADE"), unique=True, nullable=False, index=True
+        MYSQL_INTEGER(unsigned=True), ForeignKey("users.id", ondelete="CASCADE"), unique=True, nullable=False, index=True
     )
     plan_code: Mapped[str] = mapped_column(String(64), nullable=False, default="free", index=True)
     status: Mapped[str] = mapped_column(String(32), nullable=False, default="正常", index=True)
@@ -74,7 +75,7 @@ class AiUsageLog(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     user_id: Mapped[int | None] = mapped_column(
-        Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
+        MYSQL_INTEGER(unsigned=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
     )
     user_label: Mapped[str] = mapped_column(String(64), nullable=False, default="")
     feature: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
@@ -112,7 +113,7 @@ class Feedback(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     user_id: Mapped[int | None] = mapped_column(
-        Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
+        MYSQL_INTEGER(unsigned=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
     )
     user_label: Mapped[str] = mapped_column(String(64), nullable=False, default="")
     feedback_type: Mapped[str] = mapped_column(String(64), nullable=False, default="功能建议")

@@ -28,8 +28,8 @@ CREATE TABLE IF NOT EXISTS user_skills (
   category           VARCHAR(64)  NOT NULL DEFAULT 'other',
   status             VARCHAR(32)  NOT NULL DEFAULT 'evidenced',
   source             VARCHAR(32)  NOT NULL DEFAULT 'user_manual',
-  resume_id          INT          NULL,
-  job_id             INT          NULL,
+  resume_id          INT UNSIGNED          NULL,
+  job_id             INT UNSIGNED          NULL,
   note               VARCHAR(500) NULL,
   is_deleted         TINYINT(1)   NOT NULL DEFAULT 0,
   active_unique_key  VARCHAR(320) GENERATED ALWAYS AS (
@@ -77,9 +77,9 @@ CREATE TABLE IF NOT EXISTS skill_history (
 CREATE TABLE IF NOT EXISTS skill_gap_analyses (
   id               INT UNSIGNED NOT NULL AUTO_INCREMENT,
   user_id          INT UNSIGNED NOT NULL,
-  resume_id        INT          NOT NULL,
-  job_id           INT          NOT NULL,
-  match_id         INT          NULL,
+  resume_id        INT UNSIGNED          NOT NULL,
+  job_id           INT UNSIGNED          NOT NULL,
+  match_id         INT UNSIGNED          NULL,
   result_json      LONGTEXT     NOT NULL,
   algorithm_note   VARCHAR(255) NOT NULL DEFAULT 'gap from rule-match-v1 + Phase5 priority rules',
   is_deleted       TINYINT(1)   NOT NULL DEFAULT 0,
@@ -134,8 +134,8 @@ CREATE TABLE IF NOT EXISTS learning_paths (
   id                   INT UNSIGNED NOT NULL AUTO_INCREMENT,
   user_id              INT UNSIGNED NOT NULL,
   name                 VARCHAR(200) NOT NULL,
-  job_id               INT          NULL,
-  resume_id            INT          NULL,
+  job_id               INT UNSIGNED          NULL,
+  resume_id            INT UNSIGNED          NULL,
   gap_analysis_id      INT UNSIGNED NULL,
   start_date           DATE         NULL,
   end_date             DATE         NULL,
@@ -322,8 +322,8 @@ BEGIN
   ALTER TABLE user_skills
     MODIFY id INT UNSIGNED NOT NULL AUTO_INCREMENT,
     MODIFY user_id INT UNSIGNED NOT NULL,
-    MODIFY resume_id INT NULL,
-    MODIFY job_id INT NULL;
+    MODIFY resume_id INT UNSIGNED NULL,
+    MODIFY job_id INT UNSIGNED NULL;
 
   -- skill_history
   ALTER TABLE skill_history
@@ -335,9 +335,9 @@ BEGIN
   ALTER TABLE skill_gap_analyses
     MODIFY id INT UNSIGNED NOT NULL AUTO_INCREMENT,
     MODIFY user_id INT UNSIGNED NOT NULL,
-    MODIFY resume_id INT NOT NULL,
-    MODIFY job_id INT NOT NULL,
-    MODIFY match_id INT NULL;
+    MODIFY resume_id INT UNSIGNED NOT NULL,
+    MODIFY job_id INT UNSIGNED NOT NULL,
+    MODIFY match_id INT UNSIGNED NULL;
 
   -- skill_dependencies
   ALTER TABLE skill_dependencies
@@ -347,8 +347,8 @@ BEGIN
   ALTER TABLE learning_paths
     MODIFY id INT UNSIGNED NOT NULL AUTO_INCREMENT,
     MODIFY user_id INT UNSIGNED NOT NULL,
-    MODIFY job_id INT NULL,
-    MODIFY resume_id INT NULL,
+    MODIFY job_id INT UNSIGNED NULL,
+    MODIFY resume_id INT UNSIGNED NULL,
     MODIFY gap_analysis_id INT UNSIGNED NULL;
 
   -- learning_tasks
