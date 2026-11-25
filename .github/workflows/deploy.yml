@@ -1,0 +1,15 @@
+﻿name: Deploy CareerPilot AI
+
+on:
+  push:
+    branches:
+      - master
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: [self-hosted, linux, x64, careerpilot-ai]
+
+    steps:
+      - name: Deploy CareerPilot AI
+        run: sudo -n /usr/local/sbin/deploy-careerpilot-ai
