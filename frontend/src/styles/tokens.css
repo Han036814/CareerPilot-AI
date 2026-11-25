@@ -1,0 +1,6 @@
+/* Design tokens live in styles/modao/base.css.
+   This file only ensures #app fills the viewport for Vue. */
+#app {
+  height: 100%;
+  min-height: 100%;
+}

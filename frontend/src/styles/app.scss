@@ -1,0 +1,144 @@
+/* Element Plus bridges + thin product overrides on top of Modao CSS */
+
+.field.is-error .error-text,
+.field .error-text:not(:empty) {
+  display: block;
+}
+
+.mobile-scrim.is-on {
+  display: block;
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.cp-btn-primary {
+  --el-button-bg-color: var(--blue);
+  --el-button-border-color: #1e4ae8;
+  --el-button-hover-bg-color: var(--blue-600);
+  --el-button-hover-border-color: var(--blue-600);
+  --el-button-active-bg-color: var(--blue-ink);
+  --el-button-active-border-color: var(--blue-ink);
+}
+
+.el-button--primary {
+  --el-button-bg-color: var(--blue);
+  --el-button-border-color: #1e4ae8;
+  --el-button-hover-bg-color: var(--blue-600);
+  --el-button-hover-border-color: var(--blue-600);
+}
+
+.el-checkbox__input.is-checked .el-checkbox__inner {
+  background-color: var(--blue);
+  border-color: var(--blue);
+}
+
+.el-input__wrapper.is-focus {
+  box-shadow: 0 0 0 1px var(--blue) inset !important;
+}
+
+.el-tag {
+  border-radius: 6px;
+}
+
+/* Keep legacy class used by older views */
+.view {
+  padding: 26px 28px 40px;
+  width: 100%;
+  max-width: 1560px;
+  margin: 0 auto;
+  flex: 1;
+}
+
+.cp-card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-sm);
+}
+
+.page-hero {
+  display: flex;
+  justify-content: space-between;
+  gap: 20px;
+  align-items: flex-start;
+  margin-bottom: 18px;
+}
+
+.page-hero h1 {
+  margin: 0 0 8px;
+  font-size: 26px;
+  letter-spacing: -0.028em;
+}
+
+.page-hero p {
+  margin: 0;
+  color: var(--muted);
+  max-width: 640px;
+}
+
+.stat-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 14px;
+  margin-bottom: 18px;
+}
+
+.stat-card {
+  padding: 18px 18px 16px;
+}
+
+.stat-card .label {
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.stat-card .value {
+  margin-top: 8px;
+  font-size: 28px;
+  font-weight: 650;
+  letter-spacing: -0.03em;
+}
+
+.stat-card .hint {
+  margin-top: 6px;
+  color: var(--faint);
+  font-size: 12px;
+}
+
+.grid-2 {
+  display: grid;
+  grid-template-columns: 1.4fr 1fr;
+  gap: 14px;
+}
+
+.section-card {
+  padding: 18px 20px;
+}
+
+.section-card h3 {
+  margin: 0 0 12px;
+  font-size: 14.5px;
+}
+
+.placeholder-box {
+  padding: 48px 28px;
+  text-align: center;
+}
+
+@media (max-width: 1100px) {
+  .stat-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .grid-2 {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 760px) {
+  .stat-grid {
+    grid-template-columns: 1fr;
+  }
+  .view {
+    padding: 16px;
+  }
+}

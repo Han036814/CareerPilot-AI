@@ -1,0 +1,189 @@
+<script setup lang="ts">
+import { computed, onMounted, ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { ElMessage } from 'element-plus'
+import { listResumesApi, type ResumeListItem } from '@/api/resume'
+import { listJobsApi, type JobItem } from '@/api/job'
+import { createMatchApi } from '@/api/matching'
+
+const route = useRoute()
+const router = useRouter()
+const loading = ref(false)
+const matching = ref(false)
+const resumes = ref<ResumeListItem[]>([])
+const jobs = ref<JobItem[]>([])
+const resumeId = ref<number | undefined>(
+  route.query.resumeId ? Number(route.query.resumeId) : undefined,
+)
+const jobId = ref<number | undefined>(route.query.jobId ? Number(route.query.jobId) : undefined)
+
+const selectedJob = computed(() => jobs.value.find((j) => j.id === jobId.value))
+const jobPicks = computed(() => {
+  const list = jobs.value.slice(0, 3)
+  if (jobId.value && !list.some((j) => j.id === jobId.value)) {
+    const cur = jobs.value.find((j) => j.id === jobId.value)
+    if (cur) return [cur, ...list].slice(0, 3)
+  }
+  return list
+})
+
+function salaryText(j: JobItem) {
+  if (j.salary_text) return j.salary_text
+  if (j.salary_min != null || j.salary_max != null) {
+    return `${j.salary_min ?? '?'}-${j.salary_max ?? '?'}K`
+  }
+  return j.salary_negotiable ? '面议' : '—'
+}
+
+function jobLogo(name: string) {
+  return (name || '?').trim().charAt(0).toUpperCase()
+}
+
+async function load() {
+  loading.value = true
+  try {
+    const [r, j] = await Promise.all([
+      listResumesApi(),
+      listJobsApi({ page: 1, page_size: 50 }),
+    ])
+    resumes.value = r.data.data
+    jobs.value = j.data.data.items
+    if (!resumeId.value && resumes.value.length) resumeId.value = resumes.value[0].id
+    if (!jobId.value && jobs.value.length) jobId.value = jobs.value[0].id
+  } finally {
+    loading.value = false
+  }
+}
+
+async function runMatch() {
+  if (!resumeId.value || !jobId.value) {
+    ElMessage.warning('请选择简历和岗位')
+    return
+  }
+  matching.value = true
+  try {
+    const { data } = await createMatchApi({ resume_id: resumeId.value, job_id: jobId.value })
+    ElMessage.success(`匹配完成（规则算法）· ${data.data.total_score} 分`)
+    router.push(`/match/${data.data.id}`)
+  } catch (err: unknown) {
+    const detail = (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail
+    ElMessage.error(typeof detail === 'string' ? detail : '匹配失败')
+  } finally {
+    matching.value = false
+  }
+}
+
+onMounted(load)
+</script>
+
+<template>
+  <div>
+    <div v-if="loading" class="tiny faint" style="margin-bottom: 12px">加载中…</div>
+
+    <div class="page-head">
+      <div class="grow">
+        <div class="page-eyebrow"><span class="eyebrow">MATCH ANALYSIS</span></div>
+        <h1>岗位匹配分析</h1>
+        <p class="sub">
+          选择一份简历与一个目标岗位，从技能、经验、项目、学历与关键词五个维度给出匹配结论与差距清单。使用确定性规则算法，不调用大模型。
+        </p>
+      </div>
+      <div class="page-actions">
+        <span class="demo-note">规则匹配 · 非大模型</span>
+        <button class="btn btn-outline" type="button" @click="router.push('/match/history')">匹配历史</button>
+        <button class="btn btn-outline" type="button" @click="router.push('/optimize')">优化简历</button>
+      </div>
+    </div>
+
+    <div class="banner banner-warn" style="margin-bottom: 14px">
+      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7">
+        <circle cx="12" cy="12" r="9" /><path d="M12 8v5M12 16.5v.5" />
+      </svg>
+      <div>本功能由规则匹配算法生成，不代表大模型 AI 分析结果。权重：技能 35% · 工作经验 20% · 学历 15% · 项目经历 20% · 关键词 10%。</div>
+    </div>
+
+    <div class="card" style="margin-bottom: 16px">
+      <div class="card-head">
+        <div>
+          <h3>选择匹配对象</h3>
+          <div class="tiny faint">建议使用与该岗位最接近的简历版本</div>
+        </div>
+        <button class="btn btn-sm btn-ghost" type="button" @click="router.push('/jobs')">
+          换一个岗位 →
+        </button>
+      </div>
+      <div class="card-body">
+        <div class="match-setup">
+          <div>
+            <div class="eyebrow" style="margin-bottom: 8px">01 · 选择简历</div>
+            <div class="col gap-8">
+              <div
+                v-for="r in resumes.slice(0, 5)"
+                :key="r.id"
+                class="pick-card"
+                :class="{ 'is-on': resumeId === r.id }"
+                @click="resumeId = r.id"
+              >
+                <div class="list-icon blue" style="width: 34px; height: 34px">
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7">
+                    <path d="M7 3h7l5 5v13a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z" /><path d="M14 3v5h5" />
+                  </svg>
+                </div>
+                <div class="grow">
+                  <b>{{ r.title }}</b>
+                  <span>{{ r.target_position || '未设岗位' }} · v{{ r.current_version }}</span>
+                </div>
+              </div>
+              <div v-if="!resumes.length" class="empty">暂无简历</div>
+            </div>
+          </div>
+          <div>
+            <div class="eyebrow" style="margin-bottom: 8px">02 · 选择目标岗位</div>
+            <div class="col gap-8">
+              <div
+                v-for="j in jobPicks"
+                :key="j.id"
+                class="pick-card"
+                :class="{ 'is-on': jobId === j.id }"
+                @click="jobId = j.id"
+              >
+                <div class="job-logo">{{ jobLogo(j.company_name) }}</div>
+                <div class="grow">
+                  <b>{{ j.title }}</b>
+                  <span>{{ j.company_name }} · {{ salaryText(j) }}</span>
+                </div>
+              </div>
+              <div v-if="!jobs.length" class="empty">暂无岗位，请先添加</div>
+            </div>
+            <select v-if="jobs.length" class="select mt-8" :value="jobId" @change="jobId = Number(($event.target as HTMLSelectElement).value)">
+              <option v-for="j in jobs" :key="j.id" :value="j.id">
+                {{ j.title }}
+              </option>
+            </select>
+          </div>
+        </div>
+        <div class="row-between mt-20" style="padding-top: 16px; border-top: 1px dashed var(--line-2)">
+          <div class="tiny faint">
+            匹配基于岗位 JD 与简历文本，结果仅作为投递参考。
+            <span v-if="selectedJob">当前：{{ selectedJob.title }}</span>
+          </div>
+          <button
+            class="btn btn-primary"
+            type="button"
+            :disabled="!resumeId || !jobId || matching"
+            @click="runMatch"
+          >
+            {{ matching ? '匹配中…' : '开始匹配分析' }}
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <div v-if="matching" class="card" style="padding: 70px 20px; text-align: center">
+      <div class="scan-ring" style="margin: 0 auto 18px" />
+      <b style="font-size: 14px">正在比对简历与岗位要求…</b>
+      <div class="tiny faint mt-8">技能抽取 → 经验对齐 → 项目相关性 → 关键词覆盖</div>
+      <div class="scan-line" style="width: 60%; margin: 18px auto 0" />
+    </div>
+  </div>
+</template>
