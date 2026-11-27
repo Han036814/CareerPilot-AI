@@ -16,9 +16,66 @@ import {
   type ConversationItem,
 } from '@/api/advisor'
 
+type AdvisorStatusView = AdvisorStatus & { disclaimer?: string | null }
+
+const TOOL_LABELS: { keys: string[]; label: string }[] = [
+  { keys: ['list_user_resumes', 'get_resume_detail'], label: '简历' },
+  { keys: ['list_user_jobs'], label: '岗位' },
+  { keys: ['get_job_match_history'], label: '匹配记录' },
+  { keys: ['list_job_applications', 'get_application_statistics'], label: '投递记录' },
+  { keys: ['list_mock_interviews'], label: '模拟面试' },
+  { keys: ['get_skill_gaps'], label: '技能差距' },
+  { keys: ['get_user_profile'], label: '个人资料' },
+]
+
+function statusLabel(status?: string | null) {
+  const map: Record<string, string> = {
+    received: '已发送',
+    llm_generated: '大模型生成',
+    rule_generated: '规则生成',
+    error: '回复失败',
+    pending: '生成中',
+  }
+  const key = (status || '').trim()
+  return map[key] || key || '—'
+}
+
+function sourceBadgeText(m: AdvisorMessage) {
+  if (m.status === 'llm_generated') return m.model_name || '大模型生成'
+  if (m.status === 'rule_generated') return '规则生成'
+  if (m.status === 'error') return '回复失败'
+  return statusLabel(m.status)
+}
+
+function sourceTooltip(m: AdvisorMessage) {
+  const parts = [`来源状态：${statusLabel(m.status)}`]
+  if (m.model_name) parts.push(m.model_name)
+  return parts.join(' · ')
+}
+
+function errDetail(err: unknown, fallback: string) {
+  const detail = (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail
+  return typeof detail === 'string' ? detail : fallback
+}
+
+function isCancel(err: unknown) {
+  return err === 'cancel' || err === 'close'
+}
+
+function lastUserContentBefore(messages: AdvisorMessage[], errorId: number) {
+  const idx = messages.findIndex((m) => m.id === errorId)
+  if (idx < 0) return ''
+  for (let i = idx - 1; i >= 0; i -= 1) {
+    if (messages[i].role === 'user' && messages[i].content.trim()) {
+      return messages[i].content
+    }
+  }
+  return ''
+}
+
 const auth = useAuthStore()
 const route = useRoute()
-const status = ref<AdvisorStatus | null>(null)
+const status = ref<AdvisorStatusView | null>(null)
 const conversations = ref<ConversationItem[]>([])
 const activeId = ref<number | null>(null)
 const messages = ref<AdvisorMessage[]>([])
@@ -27,6 +84,9 @@ const sending = ref(false)
 const listLoading = ref(false)
 const sideOpen = ref(false)
 const chatRef = ref<HTMLElement | null>(null)
+const inputRef = ref<HTMLTextAreaElement | null>(null)
+
+let msgSeq = 0
 
 const activeConversation = computed(() => conversations.value.find((c) => c.id === activeId.value))
 const suggestions = [
@@ -36,14 +96,43 @@ const suggestions = [
   '两周面试计划',
 ]
 
+const serviceLabel = computed(() => {
+  const s = status.value
+  if (!s) return '检测中…'
+  if (s.configured && s.provider && s.model) return `${s.provider} · ${s.model}`
+  if (s.configured) return '已配置'
+  return '规则顾问'
+})
+
+const serviceBadge = computed(() => (status.value?.configured ? '大模型在线' : '规则模式'))
+const serviceBadgeClass = computed(() => (status.value?.configured ? 'badge-green' : 'badge-violet'))
+
+const toolsLine = computed(() => {
+  const tools = status.value?.tools_available || []
+  if (!tools.length) return ''
+  const seen = new Set<string>()
+  const labels: string[] = []
+  for (const group of TOOL_LABELS) {
+    if (group.keys.some((k) => tools.includes(k)) && !seen.has(group.label)) {
+      seen.add(group.label)
+      labels.push(group.label)
+    }
+  }
+  return labels.length ? `可访问资料：${labels.join('、')}` : ''
+})
+
 function formatTime(iso: string) {
   if (!iso) return ''
   return iso.replace('T', ' ').slice(5, 16)
 }
 
 async function loadStatus() {
-  const { data } = await advisorStatusApi()
-  status.value = data.data
+  try {
+    const { data } = await advisorStatusApi()
+    status.value = data.data as AdvisorStatusView
+  } catch (err: unknown) {
+    ElMessage.error(errDetail(err, '顾问状态加载失败'))
+  }
 }
 
 async function loadConversations() {
@@ -54,6 +143,8 @@ async function loadConversations() {
     if (!activeId.value && conversations.value.length) {
       activeId.value = conversations.value[0].id
     }
+  } catch (err: unknown) {
+    ElMessage.error(errDetail(err, '会话列表加载失败'))
   } finally {
     listLoading.value = false
   }
@@ -69,51 +160,79 @@ async function loadMessages() {
     messages.value = []
     return
   }
-  const { data } = await getConversationApi(activeId.value)
-  messages.value = data.data.messages
-  await scrollBottom()
+  const seq = ++msgSeq
+  const cid = activeId.value
+  try {
+    const { data } = await getConversationApi(cid)
+    if (seq !== msgSeq || activeId.value !== cid) return
+    messages.value = data.data.messages
+    await scrollBottom()
+  } catch (err: unknown) {
+    if (seq !== msgSeq) return
+    ElMessage.error(errDetail(err, '消息加载失败'))
+  }
 }
 
 async function createConversation() {
-  const { data } = await createConversationApi('新求职咨询')
-  conversations.value.unshift(data.data)
-  activeId.value = data.data.id
-  messages.value = []
-  sideOpen.value = false
+  try {
+    const { data } = await createConversationApi('新求职咨询')
+    conversations.value.unshift(data.data)
+    activeId.value = data.data.id
+    messages.value = []
+    sideOpen.value = false
+  } catch (err: unknown) {
+    ElMessage.error(errDetail(err, '创建会话失败'))
+  }
 }
 
 async function renameConversation(c: ConversationItem) {
-  const { value } = await ElMessageBox.prompt('会话标题', '重命名', { inputValue: c.title })
-  const { data } = await renameConversationApi(c.id, value)
-  const idx = conversations.value.findIndex((x) => x.id === c.id)
-  if (idx >= 0) conversations.value[idx] = data.data
+  try {
+    const { value } = await ElMessageBox.prompt('会话标题', '重命名', { inputValue: c.title })
+    const { data } = await renameConversationApi(c.id, value)
+    const idx = conversations.value.findIndex((x) => x.id === c.id)
+    if (idx >= 0) conversations.value[idx] = data.data
+  } catch (err: unknown) {
+    if (isCancel(err)) return
+    ElMessage.error(errDetail(err, '重命名失败'))
+  }
 }
 
 async function removeConversation(c: ConversationItem) {
-  await ElMessageBox.confirm(`删除会话「${c.title}」？`, '确认')
-  await deleteConversationApi(c.id)
-  conversations.value = conversations.value.filter((x) => x.id !== c.id)
-  if (activeId.value === c.id) {
-    activeId.value = conversations.value[0]?.id ?? null
+  try {
+    await ElMessageBox.confirm(`删除会话「${c.title}」？`, '确认')
+  } catch (err: unknown) {
+    if (isCancel(err)) return
+    return
+  }
+  try {
+    await deleteConversationApi(c.id)
+    conversations.value = conversations.value.filter((x) => x.id !== c.id)
+    if (activeId.value === c.id) {
+      activeId.value = conversations.value[0]?.id ?? null
+    }
+  } catch (err: unknown) {
+    ElMessage.error(errDetail(err, '删除失败'))
   }
 }
 
 async function send(text?: string) {
   const content = (text ?? input.value).trim()
-  if (!content) return
+  if (!content || sending.value) return
   if (!activeId.value) {
     await createConversation()
   }
   if (!activeId.value) return
   sending.value = true
   input.value = ''
+  if (inputRef.value) {
+    inputRef.value.style.height = 'auto'
+  }
   try {
     await sendAdvisorMessageApi(activeId.value, content)
     await loadMessages()
     await loadConversations()
   } catch (err: unknown) {
-    const detail = (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail
-    ElMessage.error(typeof detail === 'string' ? detail : '发送失败，请稍后重试')
+    ElMessage.error(errDetail(err, '发送失败，请稍后重试'))
     await loadMessages()
   } finally {
     sending.value = false
@@ -121,20 +240,30 @@ async function send(text?: string) {
   }
 }
 
+function retryError(m: AdvisorMessage) {
+  const prev = lastUserContentBefore(messages.value, m.id)
+  if (!prev) return
+  void send(prev)
+}
+
 function onKeydown(e: KeyboardEvent) {
   if (e.key === 'Enter' && !e.shiftKey) {
     e.preventDefault()
-    send()
+    void send()
   }
 }
 
-function autoGrow(e: Event) {
-  const el = e.target as HTMLTextAreaElement
+function autoGrow() {
+  const el = inputRef.value
+  if (!el) return
   el.style.height = 'auto'
-  el.style.height = Math.min(el.scrollHeight, 140) + 'px'
+  el.style.height = `${Math.min(el.scrollHeight, 140)}px`
 }
 
-watch(activeId, loadMessages)
+watch(activeId, () => {
+  void loadMessages()
+})
+
 onMounted(async () => {
   await loadStatus()
   await loadConversations()
@@ -154,20 +283,24 @@ onMounted(async () => {
         <div class="page-eyebrow"><span class="eyebrow">CAREER COPILOT</span></div>
         <h1>AI 求职顾问</h1>
         <p class="sub">
-          结合你的简历、匹配报告与投递进度给出建议。会话已持久化；当前默认规则顾问回复，并明确标注来源，不会伪称大模型输出。
+          结合你的简历、岗位匹配报告与投递记录给出建议。会话已持久化；每条回答都会按真实来源标注（大模型 / 规则），不会伪称。
         </p>
       </div>
       <div class="page-actions">
         <span class="badge badge-violet">引用你的资料</span>
-        <span class="demo-note">{{ status?.configured ? '服务已配置' : '规则顾问' }}</span>
+        <span class="demo-note">{{ serviceLabel }}</span>
       </div>
     </div>
 
-    <div class="banner" :class="status?.configured ? 'banner-ok' : 'banner-info'" style="margin-bottom: 14px">
+    <div class="banner banner-row" :class="status?.configured ? 'banner-ok' : 'banner-info'">
       <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7">
         <circle cx="12" cy="12" r="9" /><path d="M12 8v5M12 16.5v.5" />
       </svg>
-      <div>{{ status?.message || '正在检测 AI 服务状态…' }}</div>
+      <div class="banner-body">
+        <div>{{ status?.message || '正在检测 AI 服务状态…' }}</div>
+        <div v-if="status?.disclaimer" class="tiny faint banner-disclaimer">{{ status.disclaimer }}</div>
+        <div v-if="toolsLine" class="tiny faint banner-tools">{{ toolsLine }}</div>
+      </div>
     </div>
 
     <div class="chat-shell">
@@ -178,8 +311,8 @@ onMounted(async () => {
           </button>
         </div>
         <div class="chat-sessions" v-loading="listLoading">
-          <div class="eyebrow" style="padding: 6px 10px 4px">最近会话</div>
-          <div v-if="!conversations.length" class="empty" style="padding: 16px">暂无会话</div>
+          <div class="eyebrow side-eyebrow">最近会话</div>
+          <div v-if="!conversations.length" class="empty side-empty">暂无会话</div>
           <div
             v-for="c in conversations"
             :key="c.id"
@@ -189,24 +322,21 @@ onMounted(async () => {
           >
             <b>{{ c.title }}</b>
             <span>{{ formatTime(c.updated_at) }} · {{ c.message_count }} 条</span>
-            <div class="row gap-6" style="margin-top: 4px" @click.stop>
-              <button class="btn btn-sm btn-ghost" type="button" style="height: 22px; padding: 0 6px" @click="renameConversation(c)">重命名</button>
-              <button class="btn btn-sm btn-ghost" type="button" style="height: 22px; padding: 0 6px; color: var(--red)" @click="removeConversation(c)">删除</button>
+            <div class="row gap-6 session-actions" @click.stop>
+              <button class="btn btn-sm btn-ghost mini-btn" type="button" @click="renameConversation(c)">重命名</button>
+              <button class="btn btn-sm btn-ghost mini-btn mini-btn-danger" type="button" @click="removeConversation(c)">删除</button>
             </div>
           </div>
         </div>
-        <div class="chat-side-foot">
-          <div class="row gap-6" style="margin-bottom: 6px">仅你可见</div>
+        <div class="chat-side-foot side-note">
+          <div class="row gap-6 side-note-title">仅你可见</div>
           对话不会用于模型训练。规则顾问回复会标注「规则生成」。
         </div>
       </aside>
 
       <section class="chat-main">
         <div class="chat-head">
-          <span
-            class="avatar"
-            style="background: linear-gradient(150deg, #2e5ff9, #12328f); color: #fff; border: 0"
-          >
+          <span class="avatar ai-avatar">
             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7">
               <path d="M12 3l2 5 5 .5-4 3.5 1.5 5L12 14.5 7.5 17l1.5-5-4-3.5 5-.5z" />
             </svg>
@@ -218,7 +348,7 @@ onMounted(async () => {
               <span v-if="status?.provider"> · {{ status.provider }}</span>
             </div>
           </div>
-          <span class="badge badge-green"><i class="dot" />在线</span>
+          <span class="badge" :class="serviceBadgeClass"><i class="dot" />{{ serviceBadge }}</span>
           <button class="icon-btn" type="button" aria-label="会话列表" @click="sideOpen = !sideOpen">
             <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7">
               <path d="M4 7h16M4 12h16M4 17h16" />
@@ -227,7 +357,7 @@ onMounted(async () => {
         </div>
 
         <div ref="chatRef" class="chat-scroll">
-          <div v-if="!activeId" class="empty" style="padding: 48px 20px; text-align: center">
+          <div v-if="!activeId" class="empty empty-center">
             选择或新建一个会话开始咨询
           </div>
           <template v-else>
@@ -240,13 +370,21 @@ onMounted(async () => {
               <div class="msg-body">
                 <div class="msg-who">
                   CareerPilot 顾问
-                  <span class="badge badge-demo" style="height: 17px; font-size: 9px">规则顾问</span>
+                  <span class="badge source-badge" :class="serviceBadgeClass">{{ serviceBadge }}</span>
                 </div>
                 <div class="msg-bubble">
                   <p>新会话已开始。我可以结合你的简历、岗位匹配报告和投递记录回答。想先聊哪一块？</p>
                 </div>
                 <div class="chat-suggest">
-                  <button v-for="s in suggestions" :key="s" type="button" @click="send(s)">{{ s }}</button>
+                  <button
+                    v-for="s in suggestions"
+                    :key="s"
+                    type="button"
+                    :disabled="sending"
+                    @click="send(s)"
+                  >
+                    {{ s }}
+                  </button>
                 </div>
               </div>
             </div>
@@ -266,17 +404,33 @@ onMounted(async () => {
               <div class="msg-body">
                 <div class="msg-who">
                   {{ m.role === 'user' ? '你' : m.role === 'assistant' ? 'CareerPilot 顾问' : '系统' }}
-                  <span
+                  <el-tooltip
                     v-if="m.role !== 'user'"
-                    class="badge badge-demo"
-                    style="height: 17px; font-size: 9px"
+                    :content="sourceTooltip(m)"
+                    placement="top"
                   >
-                    {{ m.model_name || '规则生成' }}
+                    <span
+                      class="badge source-badge"
+                      :class="m.status === 'error' ? 'badge-amber source-error' : 'badge-demo'"
+                    >
+                      {{ sourceBadgeText(m) }}
+                    </span>
+                  </el-tooltip>
+                  <span v-if="m.role !== 'user' && m.status === 'error'" class="tiny faint status-hint">
+                    {{ statusLabel(m.status) }}
                   </span>
-                  <span v-if="m.status && m.status !== 'sent'" class="tiny faint" style="margin-left: 6px">{{ m.status }}</span>
                 </div>
-                <div class="msg-bubble"><p style="white-space: pre-wrap; margin: 0">{{ m.content }}</p></div>
-                <div v-if="m.error_message" class="tiny" style="color: var(--amber); margin-top: 4px">{{ m.error_message }}</div>
+                <div class="msg-bubble"><p class="msg-text">{{ m.content }}</p></div>
+                <div v-if="m.error_message" class="tiny err-text">{{ m.error_message }}</div>
+                <button
+                  v-if="m.status === 'error' && lastUserContentBefore(messages, m.id)"
+                  class="btn btn-sm btn-outline retry-btn"
+                  type="button"
+                  :disabled="sending"
+                  @click="retryError(m)"
+                >
+                  重试
+                </button>
               </div>
             </div>
 
@@ -297,6 +451,7 @@ onMounted(async () => {
         <div class="chat-input-wrap">
           <div class="chat-input">
             <textarea
+              ref="inputRef"
               v-model="input"
               rows="1"
               placeholder="问点什么，比如：我的简历还差什么？"
@@ -308,7 +463,7 @@ onMounted(async () => {
             <div class="chat-input-bar">
               <span class="tiny">可引用简历、岗位、报告</span>
               <span class="spacer" />
-              <span class="tiny kbd" style="border: 0; box-shadow: none">Enter 发送 · Shift+Enter 换行</span>
+              <span class="tiny kbd kbd-tip">Enter 发送 · Shift+Enter 换行</span>
               <button class="btn btn-primary btn-sm" type="button" :disabled="sending || !input.trim()" @click="send()">
                 发送
               </button>
@@ -319,3 +474,78 @@ onMounted(async () => {
     </div>
   </div>
 </template>
+
+<style scoped>
+.advisor-page {
+  min-width: 0;
+}
+.banner-row {
+  margin-bottom: 14px;
+  align-items: flex-start;
+}
+.banner-body {
+  min-width: 0;
+}
+.banner-disclaimer,
+.banner-tools {
+  margin-top: 4px;
+}
+.side-eyebrow {
+  padding: 6px 10px 4px;
+}
+.side-empty {
+  padding: 16px;
+}
+.empty-center {
+  padding: 48px 20px;
+  text-align: center;
+}
+.session-actions {
+  margin-top: 4px;
+}
+.mini-btn {
+  height: 22px;
+  padding: 0 6px;
+}
+.mini-btn-danger {
+  color: var(--red);
+}
+.ai-avatar {
+  background: linear-gradient(150deg, #2e5ff9, #12328f);
+  color: #fff;
+  border: 0;
+}
+.source-badge {
+  height: 17px;
+  font-size: 9px;
+}
+.source-error {
+  color: #8a5b00;
+}
+.status-hint {
+  margin-left: 6px;
+}
+.msg-text {
+  white-space: pre-wrap;
+  margin: 0;
+  word-break: break-word;
+}
+.err-text {
+  color: var(--amber);
+  margin-top: 4px;
+}
+.retry-btn {
+  margin-top: 8px;
+}
+.kbd-tip {
+  border: 0;
+  box-shadow: none;
+}
+.side-note {
+  font-size: 11px;
+  line-height: 1.5;
+}
+.side-note-title {
+  margin-bottom: 6px;
+}
+</style>
