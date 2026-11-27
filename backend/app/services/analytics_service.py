@@ -74,8 +74,8 @@ class AnalyticsService:
             rejected_count=sum(1 for a in apps if a.status == "rejected"),
             metric_notes={
                 "application_count": "未删除的投递记录总数（含待投递）",
-                "offered_count": "状态为 offered 的投递记录数",
-                "average_match_score": "历史匹配 total_score 算术平均",
+                "offered_count": "状态为「已录用」的投递记录数",
+                "average_match_score": "历史匹配得分的算术平均",
             },
         )
 
@@ -123,7 +123,7 @@ class AnalyticsService:
             offer_conversion_rate=offer_rate,
             interview_conversion_rate=interview_rate,
             denominator_notes={
-                "offer_conversion_rate": "已录用数 ÷ 已进入投递流程记录数（排除 pending/withdrawn）",
+                "offer_conversion_rate": "已录用数 ÷ 已进入投递流程记录数（不含「待投递」「已撤回」）",
                 "interview_conversion_rate": "进入笔试/面试/录用的记录数 ÷ 已进入投递流程记录数",
             },
         )
@@ -165,7 +165,7 @@ class AnalyticsService:
                 NamedCount(name=k, value=v) for k, v in skill_counter.most_common(10)
             ],
             metric_notes={
-                "high_match_count": "total_score >= 80 的匹配次数",
+                "high_match_count": "匹配得分不低于 80 的匹配次数",
                 "average_score": "筛选范围内匹配总分算术平均",
             },
         )
@@ -212,7 +212,7 @@ class AnalyticsService:
             evaluated_count=evaluated,
             daily_trend=[TrendPoint(date=k, value=trend[k]) for k in sorted(trend)],
             metric_notes={
-                "evaluated_count": "evaluation_status 为 completed 或 rule_evaluated 的数量",
+                "evaluated_count": "已完成评价的数量（含规则评价与大模型评价）",
                 "answer_count": "有非空回答文本的题目数",
             },
         )
