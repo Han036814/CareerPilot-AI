@@ -39,7 +39,7 @@ class LearningAnalyticsService:
         return LearningAnalyticsOverview(
             total_minutes=sum(r.duration_minutes for r in records),
             completed_tasks=by_status.get("completed", 0),
-            learning_tasks=by_status.get("learning", 0),
+            learning_tasks=by_status.get("in_progress", 0) + by_status.get("learning", 0),
             pending_tasks=by_status.get("pending", 0),
             skipped_tasks=by_status.get("skipped", 0),
             active_paths=sum(1 for p in paths if p.status in ("in_progress", "paused", "not_started")),
@@ -47,6 +47,7 @@ class LearningAnalyticsService:
             metric_notes={
                 "completed_tasks": "仅统计 status=completed 的有效任务，不含 skipped",
                 "total_minutes": "来自 learning_records.duration_minutes 求和",
+                "learning_tasks": "统计 status=in_progress 的任务（历史 learning 状态一并计入）",
             },
         )
 

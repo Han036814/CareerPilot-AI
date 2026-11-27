@@ -662,9 +662,38 @@ class LearningService:
 
     def _task_out(self, task: LearningTask, deps: list[int]) -> LearningTaskOut:
         try:
-            resources = json.loads(task.resources_json or "[]")
+            embedded = json.loads(task.resources_json or "[]")
+            if not isinstance(embedded, list):
+                embedded = []
         except Exception:  # noqa: BLE001
-            resources = []
+            embedded = []
+
+        linked_rows = (
+            self.db.query(LearningResource)
+            .filter(
+                LearningResource.user_id == task.user_id,
+                LearningResource.task_id == task.id,
+                LearningResource.is_deleted == 0,
+            )
+            .order_by(LearningResource.created_at.asc())
+            .all()
+        )
+        linked = [self._res_out(row).model_dump(mode="json") for row in linked_rows]
+
+        seen_ids: set[int] = set()
+        resources: list = []
+        for item in linked + embedded:
+            if isinstance(item, dict) and item.get("id") is not None:
+                try:
+                    rid = int(item["id"])
+                except (TypeError, ValueError):
+                    resources.append(item)
+                    continue
+                if rid in seen_ids:
+                    continue
+                seen_ids.add(rid)
+            resources.append(item)
+
         return LearningTaskOut(
             id=task.id,
             path_id=task.path_id,
@@ -678,7 +707,7 @@ class LearningService:
             estimated_minutes=task.estimated_minutes,
             actual_minutes=task.actual_minutes,
             completion_criteria=task.completion_criteria,
-            resources=resources if isinstance(resources, list) else [],
+            resources=resources,
             status=task.status,
             notes=task.notes,
             started_at=task.started_at,

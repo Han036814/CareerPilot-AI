@@ -197,6 +197,42 @@ def test_invalid_resource_url(client: TestClient):
     assert bad.status_code == 422
 
 
+def test_task_resources_include_linked_resource(client: TestClient):
+    """Linked LearningResource rows must appear in GET /learning/tasks/:id resources."""
+    h = _register(client, "tres")
+    rid, jid = _resume_job(client, h)
+    path = client.post(
+        f"{API}/learning/paths",
+        headers=h,
+        json={"resume_id": rid, "job_id": jid, "daily_minutes": 60, "intensity": "light"},
+    ).json()["data"]
+    assert path["tasks"], "expected at least one task"
+    tid = path["tasks"][0]["id"]
+
+    created = client.post(
+        f"{API}/learning/resources",
+        headers=h,
+        json={
+            "name": "K8s 官方文档 · Deployments",
+            "url": "https://kubernetes.io/docs/",
+            "category": "工程",
+            "resource_type": "doc",
+            "task_id": tid,
+        },
+    )
+    assert created.status_code == 200, created.text
+    res_id = created.json()["data"]["id"]
+
+    got = client.get(f"{API}/learning/tasks/{tid}", headers=h)
+    assert got.status_code == 200, got.text
+    resources = got.json()["data"]["resources"]
+    matched = next((x for x in resources if x.get("id") == res_id), None)
+    assert matched is not None, resources
+    assert matched["name"] == "K8s 官方文档 · Deployments"
+    assert matched["url"] == "https://kubernetes.io/docs/"
+    assert matched["task_id"] == tid
+
+
 def test_learning_require_auth(client: TestClient):
     assert client.get(f"{API}/learning/paths").status_code == 401
     assert client.get(f"{API}/learning/analytics/overview").status_code == 401
