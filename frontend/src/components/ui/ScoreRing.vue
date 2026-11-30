@@ -9,6 +9,8 @@ const props = withDefaults(
     color?: string
     label?: string
     lightTrack?: boolean
+    display?: string | number
+    caption?: string
   }>(),
   {
     size: 104,
@@ -33,7 +35,7 @@ const labelFill = computed(() => (props.lightTrack ? '#93A1B8' : 'rgba(255,255,2
     :width="size"
     :height="size"
     role="img"
-    :aria-label="`${value}%`"
+    :aria-label="caption || `${value}%`"
   >
     <circle
       :cx="size / 2"
@@ -65,7 +67,7 @@ const labelFill = computed(() => (props.lightTrack ? '#93A1B8' : 'rgba(255,255,2
       font-weight="600"
       letter-spacing="-1"
     >
-      {{ Math.round(value) }}
+      {{ display ?? value }}
     </text>
     <text
       x="50%"

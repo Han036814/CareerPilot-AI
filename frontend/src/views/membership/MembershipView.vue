@@ -10,6 +10,7 @@ import {
 } from '@/api/membership'
 
 const loading = ref(false)
+const loadFailed = ref(false)
 const switching = ref(false)
 const data = ref<MembershipOverview | null>(null)
 const cycle = ref<'month' | 'year'>('month')
@@ -51,18 +52,34 @@ const aiQuota = computed(() => {
 
 const displayPlans = computed(() => data.value?.plans || [])
 
+const currentPlan = computed(() => displayPlans.value.find((p) => p.current) || null)
+
+const yearBadgeText = computed(() => {
+  const pro = displayPlans.value.find((p) => p.code === 'pro') || displayPlans.value.find((p) => p.highlighted)
+  if (!pro) return '演示开通'
+  if (pro.price_month > 0 && pro.price_year > 0 && pro.price_year < pro.price_month * 12) {
+    return `年付省 ¥${pro.price_month * 12 - pro.price_year}`
+  }
+  if (pro.price_month > 0 && pro.price_year > 0) return '月付 / 年付同价'
+  return '演示开通'
+})
+
 function planIcon(code: string) {
-  if (code === 'free') return 'free'
-  return 'pro'
+  if (code === 'free') return '免费'
+  if (code === 'pro') return '专业'
+  return code
 }
 
 function displayPrice(p: MembershipPlan) {
   if (cycle.value === 'year') {
     if (p.price_year > 0) return String(p.price_year)
-    if (p.price_month > 0) return String(p.price_month * 10)
-    return '0'
+    return '—'
   }
   return String(p.price_month ?? 0)
+}
+
+function hasYearPrice(p: MembershipPlan) {
+  return p.price_year > 0
 }
 
 function displayPeriod() {
@@ -73,14 +90,24 @@ function resumeLimitText(limit: number) {
   return limit < 0 ? '无限简历' : `${limit} 份简历上限`
 }
 
+function errDetail(err: unknown, fallback: string) {
+  const detail = (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail
+  return typeof detail === 'string' ? detail : fallback
+}
+
 async function load() {
   loading.value = true
+  loadFailed.value = false
   try {
     const { data: resp } = await membershipOverviewApi()
     data.value = resp.data
     if (resp.data.cycle === 'year' || resp.data.cycle === 'month') {
       cycle.value = resp.data.cycle
     }
+  } catch (err: unknown) {
+    data.value = null
+    loadFailed.value = true
+    ElMessage.error(errDetail(err, '会员信息加载失败'))
   } finally {
     loading.value = false
   }
@@ -96,7 +123,9 @@ async function onChoose(p: MembershipPlan) {
   const tip =
     p.code === 'free'
       ? `确认降级到「${p.name}」？演示环境立即生效，无真实扣费。`
-      : `确认开通「${p.name}」？按${period} ¥${price}（演示开通，无真实扣费）。`
+      : cycle.value === 'year' && !hasYearPrice(p)
+        ? `确认开通「${p.name}」？（暂无年付价，演示开通，无真实扣费）`
+        : `确认开通「${p.name}」？按${period} ¥${price}（演示开通，无真实扣费）。`
 
   try {
     await ElMessageBox.confirm(tip, p.current ? '切换计费周期' : '开通套餐', {
@@ -114,8 +143,8 @@ async function onChoose(p: MembershipPlan) {
     data.value = resp.data
     ElMessage.success(resp.message || `已切换为 ${p.name}`)
     window.dispatchEvent(new CustomEvent('membership-updated'))
-  } catch (e: any) {
-    ElMessage.error(e?.response?.data?.detail || '开通失败')
+  } catch (err: unknown) {
+    ElMessage.error(errDetail(err, '开通失败'))
   } finally {
     switching.value = false
   }
@@ -154,8 +183,8 @@ onMounted(load)
 </script>
 
 <template>
-  <div>
-    <div v-if="loading" class="tiny faint" style="margin-bottom: 12px">加载中…</div>
+  <div class="membership-page">
+    <div v-if="loading && !loadFailed" class="tiny faint loading-row">加载中…</div>
 
     <div class="page-head">
       <div class="grow">
@@ -168,7 +197,12 @@ onMounted(load)
       </div>
     </div>
 
-    <div v-if="data" class="banner banner-info" style="margin-bottom: 14px">
+    <div v-if="!loading && loadFailed && !data" class="empty membership-empty">
+      <h4>加载失败，请重试</h4>
+      <button class="btn btn-primary btn-sm" type="button" @click="load">重试</button>
+    </div>
+
+    <div v-if="data" class="banner banner-info banner-row">
       <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7">
         <circle cx="12" cy="12" r="9" /><path d="M12 8v5M12 16.5v.5" />
       </svg>
@@ -176,10 +210,10 @@ onMounted(load)
     </div>
 
     <template v-if="data">
-      <div class="welcome" style="margin-bottom: 18px">
+      <div class="welcome welcome-block">
         <div class="grow">
-          <span class="eyebrow" style="color: rgba(255, 255, 255, 0.55)">CURRENT PLAN</span>
-          <h1 style="margin-top: 8px"><em>{{ data.plan_name }}</em> · {{ data.status }}</h1>
+          <span class="eyebrow eyebrow-dim">CURRENT PLAN</span>
+          <h1 class="welcome-title"><em>{{ data.plan_name }}</em> · {{ data.status }}</h1>
           <p>
             AI 额度 {{ aiQuota.used }} / {{ aiQuota.total }}（剩余 {{ aiQuota.left }} 次）
             <template v-if="data.expires_at"> · 到期 {{ data.expires_at.slice(0, 10) }}</template>
@@ -194,18 +228,18 @@ onMounted(load)
         </div>
         <div class="welcome-side">
           <div class="welcome-ring">
-            <ScoreRing :value="Math.round((aiQuota.left / aiQuota.total) * 100)" label="剩余" />
+            <ScoreRing
+              :value="Math.round((aiQuota.left / aiQuota.total) * 100)"
+              :display="aiQuota.left"
+              label="剩余次数"
+              :caption="`剩余 ${aiQuota.left} 次`"
+            />
           </div>
           <div class="col gap-8">
-            <button class="btn btn-sm" style="background: #fff; color: var(--blue-ink); border: 0" type="button" :disabled="switching" @click="onManage">
+            <button class="btn btn-sm btn-ghost-white" type="button" :disabled="switching" @click="onManage">
               管理订阅
             </button>
-            <button
-              class="btn btn-sm"
-              style="background: rgba(255, 255, 255, 0.12); color: #fff; border: 1px solid rgba(255, 255, 255, 0.22)"
-              type="button"
-              @click="scrollToUsage"
-            >
+            <button class="btn btn-sm btn-outline-white" type="button" @click="scrollToUsage">
               用量明细
             </button>
           </div>
@@ -217,7 +251,7 @@ onMounted(load)
           <button type="button" :class="{ 'is-active': cycle === 'month' }" @click="cycle = 'month'">按月付费</button>
           <button type="button" :class="{ 'is-active': cycle === 'year' }" @click="cycle = 'year'">按年付费</button>
         </div>
-        <span class="badge badge-green">年付更优惠 · 演示开通</span>
+        <span class="badge badge-green">{{ yearBadgeText }} · 演示开通</span>
       </div>
 
       <div class="plan-grid">
@@ -227,19 +261,27 @@ onMounted(load)
           class="plan"
           :class="{ 'is-featured': p.highlighted || p.code.includes('pro'), 'is-current': p.current }"
         >
-          <span v-if="p.highlighted || p.code.includes('pro')" class="plan-flag">Most Popular</span>
+          <span v-if="p.highlighted || p.code.includes('pro')" class="plan-flag">最受欢迎</span>
           <div class="plan-name">
-            <span class="badge" :class="planIcon(p.code) === 'pro' ? 'badge-violet' : ''">
+            <span class="badge" :class="p.code === 'pro' ? 'badge-violet' : ''">
               {{ planIcon(p.code) }}
             </span>
             {{ p.name }}
-            <span v-if="p.current" class="badge badge-blue" style="margin-left: auto">当前套餐</span>
+            <span v-if="p.current" class="badge badge-blue current-badge">当前套餐</span>
           </div>
-          <p class="plan-desc">{{ cycle === 'year' && p.price_year ? `年付 ¥${p.price_year}` : p.period_label || p.price_label }}</p>
+          <p class="plan-desc">
+            {{
+              cycle === 'year'
+                ? hasYearPrice(p)
+                  ? `年付 ¥${p.price_year}`
+                  : '暂无年付价'
+                : p.period_label || p.price_label
+            }}
+          </p>
           <div class="plan-price">
-            <span style="font-size: 15px; align-self: flex-start; margin-top: 6px">¥</span>
+            <span class="price-currency">¥</span>
             <b>{{ displayPrice(p) }}</b>
-            <small>/ {{ displayPeriod() }}</small>
+            <small v-if="cycle !== 'year' || hasYearPrice(p)">/ {{ displayPeriod() }}</small>
           </div>
           <div class="tiny faint">{{ p.quota }} 次额度 · {{ resumeLimitText(p.resume_limit) }}</div>
           <ul class="plan-feats">
@@ -270,7 +312,7 @@ onMounted(load)
         </div>
       </div>
 
-      <div ref="usagePanel" class="grid g-2 mt-24" style="align-items: start">
+      <div ref="usagePanel" class="grid g-2 mt-24 usage-grid">
         <div class="card">
           <div class="card-head">
             <div>
@@ -281,19 +323,18 @@ onMounted(load)
           </div>
           <div class="card-body">
             <div class="quota-grid">
-              <div v-for="u in usageEntries.slice(0, 6)" :key="u.key" class="quota">
+              <div v-for="u in usageEntries" :key="u.key" class="quota">
                 <b>{{ u.value }}</b>
                 <span>{{ u.label }}</span>
-                <div class="bar bar-sm"><i :style="{ width: Math.min(100, Number(u.value) * 8) + '%' }" /></div>
               </div>
             </div>
             <div class="mt-16">
-              <div class="row-between tiny" style="margin-bottom: 6px">
+              <div class="row-between tiny quota-head">
                 <span class="muted">AI 调用额度</span>
                 <b class="mono">{{ aiQuota.used }} / {{ aiQuota.total }} · {{ aiQuota.pct }}%</b>
               </div>
               <div class="bar" :class="aiQuota.pct > 80 ? 'bar-amber' : ''">
-                <i :style="{ width: aiQuota.pct + '%' }" />
+                <i v-bind:style='{ width: aiQuota.pct + "%" }' />
               </div>
               <div class="tiny faint mt-8">升级套餐可立即提高额度上限；演示环境不产生真实扣费。</div>
             </div>
@@ -302,18 +343,25 @@ onMounted(load)
 
         <div class="card">
           <div class="card-head">
-            <h3>会员权益说明</h3>
-            <span class="badge badge-violet">VIP</span>
+            <h3>
+              {{
+                currentPlan
+                  ? `当前套餐包含的权益（${currentPlan.name}）`
+                  : '当前套餐包含的权益'
+              }}
+            </h3>
+            <span v-if="currentPlan" class="badge badge-violet">
+              {{ currentPlan.code === 'pro' ? 'VIP' : currentPlan.code === 'free' ? '免费' : currentPlan.name }}
+            </span>
           </div>
-          <div class="card-body" style="display: flex; flex-direction: column; gap: 12px">
-            <div
-              v-for="(t, i) in ['全部 AI 能力（规则 / 可配置 LLM）', '简历版本管理与对比', '岗位匹配与差距报告', '模拟面试 + 报告', '求职数据高级分析']"
-              :key="i"
-              class="row gap-10"
-            >
-              <span class="list-icon blue" style="width: 30px; height: 30px">✓</span>
-              <span style="font-size: 12.5px">{{ t }}</span>
-            </div>
+          <div class="card-body benefit-body">
+            <template v-if="currentPlan?.features?.length">
+              <div v-for="(t, i) in currentPlan.features" :key="i" class="row gap-10">
+                <span class="list-icon blue benefit-icon">✓</span>
+                <span class="benefit-text">{{ t }}</span>
+              </div>
+            </template>
+            <div v-else class="faint">暂无权益说明</div>
             <div class="banner banner-ok mt-4">
               <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7">
                 <circle cx="12" cy="12" r="9" /><path d="M8 12l3 3 5-6" />
@@ -326,3 +374,77 @@ onMounted(load)
     </template>
   </div>
 </template>
+
+<style scoped>
+.membership-page {
+  min-width: 0;
+}
+.loading-row {
+  margin-bottom: 12px;
+}
+.banner-row {
+  margin-bottom: 14px;
+}
+.welcome-block {
+  margin-bottom: 18px;
+}
+.eyebrow-dim {
+  color: rgba(255, 255, 255, 0.55);
+}
+.welcome-title {
+  margin-top: 8px;
+}
+.btn-ghost-white {
+  background: #fff;
+  color: var(--blue-ink);
+  border: 0;
+}
+.btn-outline-white {
+  background: rgba(255, 255, 255, 0.12);
+  color: #fff;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+}
+.current-badge {
+  margin-left: auto;
+}
+.price-currency {
+  font-size: 15px;
+  align-self: flex-start;
+  margin-top: 6px;
+}
+.usage-grid {
+  align-items: start;
+}
+.quota-head {
+  margin-bottom: 6px;
+}
+.benefit-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.benefit-icon {
+  width: 30px;
+  height: 30px;
+}
+.benefit-text {
+  font-size: 12.5px;
+}
+.membership-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 36px 16px;
+}
+
+@media (max-width: 768px) {
+  .usage-grid {
+    display: flex;
+    flex-direction: column;
+  }
+  .welcome-side {
+    flex-wrap: wrap;
+  }
+}
+</style>
