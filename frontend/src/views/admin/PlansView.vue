@@ -24,6 +24,22 @@ function buildLabels(price_month: number, price_year: number) {
   return { price_label, period_label }
 }
 
+function priceDisplay(p: AdminPlan) {
+  const month = Number(p.price_month) || 0
+  const year = Number(p.price_year) || 0
+  const monthLine = month > 0 ? `¥${month} / 月` : '免费'
+  let yearLine = '不支持年付'
+  let saveText = ''
+  if (year > 0) {
+    yearLine = `年付 ¥${year}`
+    if (month > 0) {
+      const save = month * 12 - year
+      if (save > 0) saveText = `（较月付省 ¥${save}）`
+    }
+  }
+  return { monthLine, yearLine, saveText }
+}
+
 function isNonNegInt(v: unknown): boolean {
   const n = Number(v)
   return Number.isInteger(n) && n >= 0
@@ -197,9 +213,12 @@ onMounted(load)
                 <div class="tiny faint mono">{{ p.code }}</div>
               </td>
               <td>
-                {{ p.price_label }}
-                <div class="tiny faint">{{ p.period_label }}</div>
-                <div v-if="p.price_year > 0" class="tiny faint">年付 ¥{{ p.price_year }}</div>
+                <template v-for="d in [priceDisplay(p)]" :key="p.id + '-price'">
+                  {{ d.monthLine }}
+                  <div class="tiny faint">
+                    {{ d.yearLine }}<span v-if="d.saveText">{{ d.saveText }}</span>
+                  </div>
+                </template>
               </td>
               <td class="num">{{ p.quota }}</td>
               <td class="num">{{ p.resume_limit }}</td>
