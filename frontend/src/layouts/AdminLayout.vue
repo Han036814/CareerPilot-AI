@@ -27,16 +27,16 @@ const navGroups = [
     group: '运营',
     items: [
       { key: 'admin-overview', label: '数据概览', path: '/admin/overview', icon: 'grid' },
-      { key: 'admin-users', label: '用户管理', path: '/admin/users', icon: 'users', tag: '12+' },
+      { key: 'admin-users', label: '用户管理', path: '/admin/users', icon: 'users' },
       { key: 'admin-plans', label: '会员套餐', path: '/admin/plans', icon: 'card' },
-      { key: 'admin-ai', label: 'AI 使用管理', path: '/admin/ai', icon: 'cpu', tag: 'Live' },
+      { key: 'admin-ai', label: 'AI 使用管理', path: '/admin/ai', icon: 'cpu' },
     ],
   },
   {
     group: '支持与审计',
     items: [
       { key: 'admin-logs', label: '系统日志', path: '/admin/logs', icon: 'activity' },
-      { key: 'admin-feedback', label: '用户反馈', path: '/admin/feedback', icon: 'inbox', tag: '2' },
+      { key: 'admin-feedback', label: '用户反馈', path: '/admin/feedback', icon: 'inbox' },
     ],
   },
 ]
@@ -44,6 +44,7 @@ const navGroups = [
 const crumbTitle = computed(() => String(route.meta.title || '数据概览'))
 const crumbGroup = computed(() => String(route.meta.group || '运营总览'))
 const activeKey = computed(() => String(route.name || 'admin-overview'))
+const roleLabel = computed(() => (auth.user?.role === 'admin' ? '超级管理员' : '普通用户'))
 
 function go(path: string) {
   mobileOpen.value = false
@@ -58,7 +59,7 @@ async function onLogout() {
       type: 'warning',
     })
     await auth.logout()
-    router.replace('/admin/login')
+    router.replace({ path: '/login', query: { portal: 'admin' } })
   } catch {
     // cancelled
   }
@@ -107,25 +108,16 @@ onUnmounted(() => {
           >
             <span class="nav-ico" v-html="navIcon(item.icon)" />
             <span class="nav-label">{{ item.label }}</span>
-            <span v-if="item.tag" class="tag" :class="{ 'tag-soft': item.tag !== 'Live' }">{{ item.tag }}</span>
           </a>
         </div>
       </div>
 
       <div class="side-foot">
-        <div class="side-quota">
-          <div class="row-between" style="font-weight: 600">
-            <span>AI 调用配额</span>
-            <span class="mono">62%</span>
-          </div>
-          <div class="bar"><i style="width: 62%" /></div>
-          <div class="faint" style="font-size: 11.5px">本月演示配额</div>
-        </div>
         <div class="side-user">
           <span class="avatar">管</span>
           <div class="txt grow">
             <b>{{ auth.displayName || 'admin' }}</b>
-            <span>超级管理员</span>
+            <span>{{ roleLabel }}</span>
           </div>
         </div>
         <button class="btn btn-sm btn-block mt-8 admin-logout-btn" type="button" @click="onLogout">退出登录</button>
@@ -148,7 +140,7 @@ onUnmounted(() => {
             <span class="avatar">管</span>
             <div class="txt">
               <b>{{ auth.displayName || 'admin' }}</b>
-              <span>超级管理员</span>
+              <span>{{ roleLabel }}</span>
             </div>
           </div>
         </div>
