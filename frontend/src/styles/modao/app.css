@@ -42,7 +42,7 @@ body.admin::after{
 }
 .sidebar{
   z-index:60;
-  background:var(--surface);
+  background:var(--nav-deep);
 }
 
 /* card + legacy cp-card tech surface (without touching app.scss) */
@@ -301,10 +301,18 @@ body.admin::after{
 .shell{min-height:100vh}
 .sidebar{
   position:fixed;top:0;left:0;bottom:0;width:var(--nav-w);z-index:60;
-  background:var(--surface);border-right:1px solid var(--line);
+  background:var(--nav-deep);border-right:1px solid var(--nav-edge);
   display:flex;flex-direction:column
 }
-.side-brand{display:flex;align-items:center;gap:9px;height:var(--top-h);padding:0 12px;border-bottom:1px solid var(--line-2);flex:none}
+.side-brand{
+  position:relative;
+  display:flex;align-items:center;gap:9px;height:var(--top-h);padding:0 12px;
+  border-bottom:1px solid var(--nav-line);flex:none
+}
+.side-brand::before{
+  content:"";position:absolute;left:0;right:0;top:0;height:2px;
+  background:var(--nav-brand-line);pointer-events:none
+}
 .brand-mark{
   width:30px;height:30px;border-radius:8px;flex:none;display:grid;place-items:center;color:#fff;
   background:linear-gradient(150deg,#3C6BFF,#1638A8);
@@ -312,24 +320,38 @@ body.admin::after{
 }
 .brand-mark svg{width:16px;height:16px}
 .brand-text{min-width:0}
-.brand-text b{display:block;font-size:13.5px;font-weight:650;letter-spacing:-.02em;line-height:1.2}
-.brand-text span{display:block;font-family:var(--mono);font-size:8.5px;letter-spacing:.12em;color:var(--faint);text-transform:uppercase;margin-top:2px}
+.brand-text b{display:block;font-size:13.5px;font-weight:650;letter-spacing:-.02em;line-height:1.2;color:#fff}
+.brand-text span{display:block;font-family:var(--mono);font-size:8.5px;letter-spacing:.12em;color:rgba(255,255,255,.4);text-transform:uppercase;margin-top:2px}
 .side-scroll{flex:1;overflow-y:auto;padding:12px 8px 8px}
 .side-group{margin-bottom:14px}
-.side-group > .eyebrow{display:block;padding:0 8px;margin-bottom:6px;font-size:9px}
+.side-group > .eyebrow{display:block;padding:0 8px;margin-bottom:6px;font-size:9px;color:rgba(255,255,255,.38)}
 .side-link{
   display:flex;align-items:center;gap:9px;height:34px;padding:0 8px;border-radius:8px;
-  color:var(--ink-2);font-size:12.5px;font-weight:500;cursor:pointer;position:relative;
+  color:rgba(255,255,255,.66);font-size:12.5px;font-weight:500;cursor:pointer;position:relative;
   transition:background .15s,color .15s;margin-bottom:2px
 }
 .side-link .nav-label{color:inherit;font-size:inherit;font-weight:inherit;line-height:1.2;min-width:0}
-.side-link svg{width:16px;height:16px;color:var(--faint);flex:none;transition:color .15s}
-.side-link:hover{background:#F3F6FC;color:var(--ink)}
-.side-link:hover svg{color:var(--ink-2)}
-.side-link.is-active{background:var(--blue-wash);color:var(--blue-ink);font-weight:600}
-.side-link.is-active svg{color:var(--blue)}
+.side-link svg,
+.side-link .nav-ico{width:16px;height:16px;color:rgba(255,255,255,.66);flex:none;transition:color .15s}
+.side-link .nav-ico{display:grid;place-items:center}
+.side-link::before{
+  content:"";position:absolute;left:-8px;top:7px;bottom:7px;width:3px;border-radius:0 3px 3px 0;
+  background:transparent;box-shadow:none
+}
+.side-link:hover{background:rgba(255,255,255,.06);color:#fff}
+.side-link:hover svg,
+.side-link:hover .nav-ico,
+.side-link:hover .nav-label{color:#fff}
+.side-link.is-active{
+  background:linear-gradient(90deg,rgba(36,86,246,.22),rgba(36,86,246,.04));
+  color:#fff;font-weight:600
+}
+.side-link.is-active .nav-label,
+.side-link.is-active svg,
+.side-link.is-active .nav-ico{color:#fff}
 .side-link.is-active::before{
-  content:"";position:absolute;left:-8px;top:7px;bottom:7px;width:3px;border-radius:0 3px 3px 0;background:var(--blue)
+  background:var(--nav-active-bar);
+  box-shadow:var(--nav-active-glow)
 }
 .side-link .tag{
   margin-left:auto;font-family:var(--mono);font-size:9.5px;padding:2px 5px;border-radius:4px;
@@ -337,30 +359,39 @@ body.admin::after{
 }
 .side-link .tag-soft{background:#E9EEF9;color:var(--muted)}
 .side-link .tag-amber{background:var(--amber-wash);color:#8A5B00;border:1px solid #F3E0B4}
-.side-foot{flex:none;padding:10px 8px;border-top:1px solid var(--line-2)}
+.side-foot{flex:none;padding:10px 8px;border-top:1px solid var(--nav-line)}
 .side-quota{
-  border-radius:10px;border:1px solid #E2E9FB;background:linear-gradient(160deg,#F7F9FF,#EEF3FF);
+  border-radius:10px;border:1px solid rgba(255,255,255,.1);background:rgba(255,255,255,.05);
   padding:10px 11px;margin-bottom:8px
 }
-.side-quota .row-between{font-size:11.5px;margin-bottom:8px}
+.side-quota .row-between{font-size:11.5px;margin-bottom:8px;color:rgba(255,255,255,.72)}
 .side-quota b{font-size:12px;font-weight:600}
-.side-quota .tiny{font-size:10.5px;color:var(--faint);margin-top:6px}
+.side-quota .bar{background:rgba(255,255,255,.14)}
+.side-quota .tiny{font-size:10.5px;color:rgba(255,255,255,.38);margin-top:6px}
 .side-user{
   display:flex;align-items:center;gap:9px;padding:8px;border-radius:10px;cursor:pointer;transition:.15s;border:1px solid transparent
 }
-.side-user:hover{background:#F3F6FC}
-.side-user .avatar{width:32px;height:32px;border-radius:9px;font-size:12px}
+.side-user:hover{background:rgba(255,255,255,.06)}
+.side-user .avatar{
+  width:32px;height:32px;border-radius:9px;font-size:12px;
+  background:rgba(255,255,255,.1);color:#fff;border-color:rgba(255,255,255,.14)
+}
 .side-user .txt{min-width:0}
-.side-user svg{width:14px;height:14px;flex:none;color:var(--faint)}
-.side-user b{display:block;font-size:12.5px;font-weight:600;line-height:1.3}
-.side-user span{font-size:10.5px;color:var(--faint)}
+.side-user svg{width:14px;height:14px;flex:none;color:rgba(255,255,255,.4)}
+.side-user b{display:block;font-size:12.5px;font-weight:600;line-height:1.3;color:#fff}
+.side-user span{font-size:10.5px;color:rgba(255,255,255,.4)}
 
 .main{margin-left:var(--nav-w);min-height:100vh;display:flex;flex-direction:column}
 .topbar{
   position:sticky;top:0;z-index:50;height:var(--top-h);flex:none;
   display:flex;align-items:center;gap:14px;padding:0 28px;
-  background:rgba(255,255,255,.86);backdrop-filter:blur(14px) saturate(1.4);
+  background:rgba(255,255,255,.72);
+  -webkit-backdrop-filter:blur(10px) saturate(1.4);
+  backdrop-filter:blur(10px) saturate(1.4);
   border-bottom:1px solid var(--line)
+}
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
+  .topbar{background:#FFFFFFEE}
 }
 .tb-crumb{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--faint);min-width:0}
 .tb-crumb b{color:var(--ink);font-weight:600;font-size:13.5px}
@@ -1146,36 +1177,12 @@ opt-actions{}
 .pager-btns button:hover{border-color:#C7D5EA;background:var(--surface-2)}
 .pager-btns button.is-active{background:var(--blue);border-color:var(--blue);color:#fff}
 
-/* admin shell */
+/* admin shell — only remaining differences vs shared dark nav */
 body.admin{background:#F2F5FA}
-body.admin .sidebar{background:var(--nav-deep);border-right-color:#152A4B}
-body.admin .side-brand{border-bottom-color:rgba(255,255,255,.08)}
-body.admin .brand-text b{color:#fff}
-body.admin .brand-text span{color:rgba(255,255,255,.4)}
-body.admin .brand-mark{background:linear-gradient(150deg,#3C6BFF,#0F2C77);box-shadow:0 2px 8px rgba(0,0,0,.4)}
-body.admin .side-group > .eyebrow{color:#fff}
-body.admin .side-link{color:#fff}
-body.admin .side-link .nav-label{color:#fff}
-body.admin .side-link svg,
-body.admin .side-link .nav-ico{color:#fff}
-body.admin .side-link:hover{background:rgba(255,255,255,.06);color:#fff}
-body.admin .side-link:hover .nav-label,
-body.admin .side-link:hover svg{color:#fff}
-body.admin .side-link.is-active{background:linear-gradient(90deg,rgba(60,107,255,.24),rgba(60,107,255,.06));color:#fff}
-body.admin .side-link.is-active .nav-label,
-body.admin .side-link.is-active svg{color:#fff}
-body.admin .side-link.is-active::before{background:#5C86FF}
-body.admin .side-link .tag-soft{background:rgba(255,255,255,.08);color:rgba(255,255,255,.6)}
-body.admin .side-foot{border-top-color:rgba(255,255,255,.08)}
-body.admin .side-user:hover{background:rgba(255,255,255,.06)}
-body.admin .side-user b{color:#fff}
-body.admin .side-user span{color:rgba(255,255,255,.4)}
-body.admin .side-user .avatar{background:rgba(255,255,255,.1);color:#fff;border-color:rgba(255,255,255,.14)}
-body.admin .topbar{background:rgba(255,255,255,.9)}
-body.admin .side-quota{border-color:rgba(255,255,255,.1);background:rgba(255,255,255,.05)}
-body.admin .side-quota .row-between{color:rgba(255,255,255,.72)}
-body.admin .side-quota .bar{background:rgba(255,255,255,.14)}
-body.admin .side-quota .tiny{color:rgba(255,255,255,.38)}
+body.admin .brand-mark{
+  background:linear-gradient(150deg,#3C6BFF,#0F2C77);
+  box-shadow:0 2px 8px rgba(0,0,0,.4)
+}
 /* Keep full labeled sidebar above mobile drawer; avoid mid-width icon-rail. */
 @media (min-width:761px){
   :root{--nav-w:200px}

@@ -52,6 +52,10 @@
   --glow-2:rgba(108,92,231,.22);
   --nav-deep:#0B1B34;
   --nav-line:rgba(255,255,255,.08);
+  --nav-edge:#152A4B;
+  --nav-brand-line:linear-gradient(90deg,#0F9FAE 0%,#2456F6 50%,#6C5CE7 100%);
+  --nav-active-bar:linear-gradient(180deg,#0F9FAE 0%,#2456F6 100%);
+  --nav-active-glow:0 0 10px rgba(15,159,174,.45);
   --card-border-top:rgba(255,255,255,.6);
 }
 
