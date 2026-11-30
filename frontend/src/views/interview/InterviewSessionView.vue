@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   answerInterviewApi,
   getInterviewApi,
@@ -11,6 +11,7 @@ import {
   type InterviewDetail,
 } from '@/api/interview'
 import { useSpeechInput } from '@/composables/useSpeechInput'
+import { questionSourceLabel, statusLabel } from '@/utils/interviewLabels'
 
 const route = useRoute()
 const router = useRouter()
@@ -22,6 +23,22 @@ const answer = ref('')
 const current = computed(() => detail.value?.questions[currentIdx.value])
 const isIntroSession = computed(() => detail.value?.interview_type === '自我介绍')
 const isIntroQuestion = computed(() => (current.value?.question_type || '').includes('自我介绍'))
+
+const sessionSourceAlert = computed(() => {
+  if (!detail.value) return '正在读取本次面试…'
+  const sources = (detail.value.questions || [])
+    .map((q) => (q.question_source || '').trim())
+    .filter(Boolean)
+  if (!sources.length) return '题目来源未标注。'
+  const allLlm = sources.every((s) => s === 'llm_generated')
+  const allDemo = sources.every((s) => s === 'demo')
+  if (allLlm) return '本套题由大模型按岗位与简历生成，答案仅存于本次练习。'
+  if (allDemo) return '本套题为演示数据，用于体验流程，不代表按你简历生成。'
+  if (sources.some((s) => s === 'rule_generated' || s === 'mixed')) {
+    return '本套题由规则模板与大模型混合生成，结果会标注来源。'
+  }
+  return '题目来源未标注。'
+})
 
 const { listening, supported: speechSupported, toggle: toggleSpeech, stop: stopSpeech } = useSpeechInput(
   () => answer.value,
@@ -62,8 +79,36 @@ async function saveAnswer() {
   ElMessage.success('回答已保存')
 }
 
+function unansweredCountAfterSave(): number {
+  const qs = detail.value?.questions || []
+  let unanswered = 0
+  for (let i = 0; i < qs.length; i += 1) {
+    const text =
+      i === currentIdx.value ? answer.value : qs[i].answer_text || ''
+    if (!String(text).trim()) unanswered += 1
+  }
+  return unanswered
+}
+
 async function submit() {
   stopSpeech()
+  const total = detail.value?.questions.length || 0
+  const unanswered = unansweredCountAfterSave()
+  if (unanswered === total) {
+    ElMessage.warning('请至少作答一题后再提交')
+    return
+  }
+  if (unanswered > 0) {
+    try {
+      await ElMessageBox.confirm(
+        `还有 ${unanswered} 题未作答，提交后评价会按现有作答计算，确定提交？`,
+        '确认提交',
+        { type: 'warning', confirmButtonText: '仍要提交', cancelButtonText: '返回作答' },
+      )
+    } catch {
+      return
+    }
+  }
   await saveAnswer()
   const { data } = await submitInterviewApi(Number(route.params.id))
   detail.value = data.data
@@ -83,22 +128,36 @@ onMounted(load)
 </script>
 
 <template>
-  <div v-loading="loading">
+  <div class="session-page" v-loading="loading">
     <div class="page-hero">
       <div>
         <h1>{{ detail?.title || '面试答题' }}</h1>
         <p>
-          {{ detail?.interview_type }} · {{ detail?.difficulty }} · {{ detail?.status }}
+          {{ detail?.interview_type }} · {{ detail?.difficulty }} · {{ statusLabel(detail?.status) }}
           <template v-if="isIntroSession"> · 自我介绍专项（提交后按结构打分并给出扣分原因）</template>
         </p>
       </div>
-      <div style="display: flex; gap: 8px; flex-wrap: wrap">
-        <el-button v-if="detail?.status === 'ready' || detail?.status === 'paused'" type="primary" class="cp-btn-primary" @click="start">开始/继续</el-button>
+      <div class="session-actions">
+        <el-button
+          v-if="detail?.status === 'ready' || detail?.status === 'paused'"
+          type="primary"
+          class="cp-btn-primary"
+          @click="start"
+        >
+          开始/继续
+        </el-button>
         <el-button v-if="detail?.status === 'in_progress'" @click="pause">暂停</el-button>
         <el-button @click="router.push(`/interview/${route.params.id}/report`)">报告</el-button>
       </div>
     </div>
-    <el-alert :title="detail?.disclaimer || '当前面试题与评价由规则引擎生成。'" type="info" :closable="false" show-icon style="margin-bottom: 14px" />
+
+    <el-alert
+      :title="sessionSourceAlert"
+      type="info"
+      :closable="false"
+      show-icon
+      class="session-alert"
+    />
 
     <div v-if="detail" class="grid-2">
       <div class="cp-card section-card">
@@ -111,21 +170,22 @@ onMounted(load)
           @click="switchQ(i)"
         >
           <b>Q{{ q.sort_order }}</b> {{ q.question_type }}
-          <el-tag size="small" style="margin-left: 6px">{{ q.question_source }}</el-tag>
-          <el-tag v-if="q.answer_text" type="success" size="small" style="margin-left: 4px">已答</el-tag>
+          <el-tag size="small" class="q-tag">{{ questionSourceLabel(q.question_source) }}</el-tag>
+          <el-tag v-if="q.answer_text" type="success" size="small" class="q-tag-answered">已答</el-tag>
         </div>
       </div>
-      <div class="cp-card section-card" v-if="current">
+
+      <div v-if="current" class="cp-card section-card">
         <h3>第 {{ current.sort_order }} 题</h3>
         <p>{{ current.content }}</p>
-        <p class="faint" style="font-size: 12.5px">出题依据：{{ current.basis }}</p>
+        <p v-if="current.basis" class="faint session-basis">出题依据：{{ current.basis }}</p>
         <el-alert
           v-if="isIntroQuestion"
           title="自我介绍建议：背景 → 技能/项目亮点 → 岗位匹配 → 求职动机；尽量带量化结果。支持语音输入。"
           type="success"
           :closable="false"
           show-icon
-          style="margin-bottom: 10px"
+          class="session-intro-alert"
         />
         <div class="voice-bar">
           <el-button
@@ -137,8 +197,8 @@ onMounted(load)
             {{ listening ? '停止语音' : '语音输入' }}
           </el-button>
           <span v-if="listening" class="voice-live">正在听写…</span>
-          <span v-else-if="!speechSupported" class="faint" style="font-size: 12px">当前浏览器不支持语音，请用 Chrome/Edge</span>
-          <span v-else class="faint" style="font-size: 12px">需联网（浏览器云端识别）。点后说话，文本写入下方，可再改</span>
+          <span v-else-if="!speechSupported" class="faint session-voice-hint">当前浏览器不支持语音，请用 Chrome/Edge</span>
+          <span v-else class="faint session-voice-hint">需联网（浏览器云端识别）。点后说话，文本写入下方，可再改</span>
         </div>
         <el-input
           v-model="answer"
@@ -147,9 +207,16 @@ onMounted(load)
           :placeholder="isIntroQuestion ? '可用语音或键盘作答：完整自我介绍…' : '请填写真实回答，也可使用语音输入'"
           :disabled="detail.status === 'submitted'"
         />
-        <div style="display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap">
+        <div class="session-foot-actions">
           <el-button :disabled="detail.status === 'submitted'" @click="saveAnswer">保存回答</el-button>
-          <el-button type="primary" class="cp-btn-primary" :disabled="detail.status === 'submitted'" @click="submit">提交面试并打分</el-button>
+          <el-button
+            type="primary"
+            class="cp-btn-primary"
+            :disabled="detail.status === 'submitted'"
+            @click="submit"
+          >
+            提交面试并打分
+          </el-button>
         </div>
       </div>
     </div>
@@ -157,6 +224,17 @@ onMounted(load)
 </template>
 
 <style scoped>
+.session-page {
+  min-width: 0;
+}
+.session-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.session-alert {
+  margin-bottom: 14px;
+}
 .q-item {
   padding: 10px;
   border: 1px solid var(--line);
@@ -164,7 +242,22 @@ onMounted(load)
   margin-bottom: 8px;
   cursor: pointer;
 }
-.q-item.active { border-color: var(--blue); background: rgba(37, 99, 235, 0.06); }
+.q-item.active {
+  border-color: var(--blue);
+  background: rgba(37, 99, 235, 0.06);
+}
+.q-tag {
+  margin-left: 6px;
+}
+.q-tag-answered {
+  margin-left: 4px;
+}
+.session-basis {
+  font-size: 12.5px;
+}
+.session-intro-alert {
+  margin-bottom: 10px;
+}
 .voice-bar {
   display: flex;
   align-items: center;
@@ -172,14 +265,35 @@ onMounted(load)
   flex-wrap: wrap;
   margin-bottom: 10px;
 }
+.session-voice-hint {
+  font-size: 12px;
+}
 .voice-live {
   color: #b91c1c;
   font-size: 12.5px;
   font-weight: 600;
   animation: pulse 1.2s ease-in-out infinite;
 }
+.session-foot-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+  flex-wrap: wrap;
+}
 @keyframes pulse {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.45; }
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.45;
+  }
+}
+
+@media (max-width: 768px) {
+  .grid-2 {
+    display: flex;
+    flex-direction: column;
+  }
 }
 </style>

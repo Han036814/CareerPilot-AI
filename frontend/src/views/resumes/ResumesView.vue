@@ -1,11 +1,10 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   createResumeApi,
   deleteResumeApi,
-  downloadResumeFile,
   listResumesApi,
   uploadResumeApi,
   type ResumeListItem,
@@ -15,97 +14,105 @@ const router = useRouter()
 const loading = ref(false)
 const uploading = ref(false)
 const items = ref<ResumeListItem[]>([])
-const query = ref('')
-const filter = ref<'all' | 'parsed' | 'failed' | 'parsing'>('all')
-const viewMode = ref<'grid' | 'list'>('grid')
+const filter = ref<'all' | 'failed' | 'parsing'>('all')
+const sortBy = ref<'updated' | 'created'>('updated')
 const fileInput = ref<HTMLInputElement | null>(null)
-const menuId = ref<number | null>(null)
-
-const filtered = computed(() =>
-  items.value.filter((r) => {
-    const status = r.parse_status
-    let okStatus = true
-    if (filter.value === 'parsed') okStatus = status === 'parsed'
-    else if (filter.value === 'failed') okStatus = status === 'failed'
-    else if (filter.value === 'parsing') okStatus = status === 'parsing' || status === 'pending'
-    const q = query.value.trim().toLowerCase()
-    const okQuery =
-      !q ||
-      r.title.toLowerCase().includes(q) ||
-      (r.basic_name || '').toLowerCase().includes(q) ||
-      (r.target_position || '').toLowerCase().includes(q)
-    return okStatus && okQuery
-  }),
-)
+const expandedIds = ref<Set<number>>(new Set())
+const errorFullIds = ref<Set<number>>(new Set())
 
 const tabCounts = computed(() => ({
   all: items.value.length,
-  parsed: items.value.filter((i) => i.parse_status === 'parsed').length,
   parsing: items.value.filter((i) => i.parse_status === 'parsing' || i.parse_status === 'pending').length,
   failed: items.value.filter((i) => i.parse_status === 'failed').length,
 }))
 
-const stats = computed(() => {
-  const versions = items.value.reduce((a, i) => a + (i.current_version || 0), 0)
-  const latest = items.value
-    .slice()
-    .sort((a, b) => String(b.updated_at || '').localeCompare(String(a.updated_at || '')))[0]
-  return {
-    versions,
-    parsed: tabCounts.value.parsed,
-    latestLabel: latest ? formatShort(latest.updated_at) : '—',
-  }
+const sortedFiltered = computed(() => {
+  const list = items.value.filter((r) => {
+    if (filter.value === 'failed') return r.parse_status === 'failed'
+    if (filter.value === 'parsing') return r.parse_status === 'parsing' || r.parse_status === 'pending'
+    return true
+  })
+  const key = sortBy.value === 'created' ? 'created_at' : 'updated_at'
+  return list.slice().sort((a, b) => String(b[key] || '').localeCompare(String(a[key] || '')))
 })
 
-function formatShort(iso?: string | null) {
+const emptyKind = computed(() => {
+  if (loading.value) return 'loading'
+  if (!items.value.length) return 'none'
+  if (!sortedFiltered.value.length) return 'filter'
+  return 'list'
+})
+
+const filterEmptyText = computed(() => {
+  if (filter.value === 'failed') return '没有解析失败的简历'
+  if (filter.value === 'parsing') return '没有正在解析的简历'
+  return '没有匹配的简历'
+})
+
+function formatDate(iso?: string | null) {
   if (!iso) return '—'
-  const s = iso.replace('T', ' ')
-  return s.slice(0, 16)
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return String(iso).slice(0, 10)
+  const m = String(d.getMonth() + 1).padStart(2, '0')
+  const day = String(d.getDate()).padStart(2, '0')
+  return `${d.getFullYear()}-${m}-${day}`
 }
 
-function completeness(r: ResumeListItem) {
-  let n = 20
-  if (r.basic_name) n += 20
-  if (r.target_position) n += 20
-  if (r.parse_status === 'parsed') n += 30
-  else if (r.parse_status === 'parsing' || r.parse_status === 'pending') n += 10
-  if (r.original_filename) n += 10
-  return Math.min(100, n)
+function displayTitle(r: ResumeListItem) {
+  return r.title || r.basic_name || '未命名简历'
 }
 
 function statusBadge(s: string) {
-  if (s === 'parsed') return { cls: 'badge-green', text: '已解析' }
+  if (s === 'parsed' || s === 'ready' || s === 'analyzed') return { cls: 'badge-green', text: '已解析' }
   if (s === 'failed') return { cls: 'badge-red', text: '解析失败' }
   if (s === 'parsing' || s === 'pending') return { cls: 'badge-blue', text: '解析中' }
   return { cls: 'badge', text: s || '草稿' }
 }
 
-function sourceBadge(r: ResumeListItem) {
-  const src = (r.source || '').toLowerCase()
-  if (r.file_ext === 'pdf' || src.includes('pdf') || (r.original_filename || '').endsWith('.pdf')) return 'PDF 上传'
-  if (
-    ['png', 'jpg', 'jpeg', 'webp'].includes((r.file_ext || '').toLowerCase()) ||
-    (r.original_filename || '').match(/\.(png|jpe?g|webp)$/i)
-  ) {
-    return '图片上传'
+function fileKind(r: ResumeListItem) {
+  const ext = (r.file_ext || '').toLowerCase()
+  if (ext === 'pdf') return { label: 'PDF', cls: 'is-pdf' }
+  if (ext === 'docx' || ext === 'doc') return { label: 'DOCX', cls: 'is-docx' }
+  if (['png', 'jpg', 'jpeg', 'webp'].includes(ext)) return { label: ext.toUpperCase(), cls: 'is-img' }
+  if (r.original_filename) {
+    const name = r.original_filename.toLowerCase()
+    if (name.endsWith('.pdf')) return { label: 'PDF', cls: 'is-pdf' }
+    if (name.endsWith('.docx') || name.endsWith('.doc')) return { label: 'DOCX', cls: 'is-docx' }
   }
-  if (
-    r.file_ext === 'docx' ||
-    r.file_ext === 'doc' ||
-    src.includes('word') ||
-    src.includes('docx') ||
-    (r.original_filename || '').match(/\.docx?$/i)
-  )
-    return 'Word 上传'
-  if (r.original_filename) return '文件上传'
-  return r.source || '本地创建'
+  return { label: '手动', cls: 'is-manual' }
+}
+
+function fileCaption(r: ResumeListItem) {
+  return r.original_filename || '手动创建'
+}
+
+function isExpanded(id: number) {
+  return expandedIds.value.has(id)
+}
+
+function isErrorFull(id: number) {
+  return errorFullIds.value.has(id)
+}
+
+function toggleExpand(id: number) {
+  const next = new Set(expandedIds.value)
+  if (next.has(id)) next.delete(id)
+  else next.add(id)
+  expandedIds.value = next
+}
+
+function toggleErrorFull(id: number) {
+  const next = new Set(errorFullIds.value)
+  if (next.has(id)) next.delete(id)
+  else next.add(id)
+  errorFullIds.value = next
 }
 
 async function load() {
   loading.value = true
   try {
     const { data } = await listResumesApi()
-    items.value = data.data
+    items.value = Array.isArray(data.data) ? data.data : []
   } finally {
     loading.value = false
   }
@@ -151,78 +158,42 @@ async function onFileChange(e: Event) {
 }
 
 async function onDelete(row: ResumeListItem) {
-  menuId.value = null
-  await ElMessageBox.confirm(`确定删除「${row.title}」？历史版本将一并不可见。`, '删除简历', {
-    type: 'warning',
-    confirmButtonText: '删除',
-  })
+  await ElMessageBox.confirm(
+    `确定删除「${displayTitle(row)}」？历史版本将一并不可见。`,
+    '删除简历',
+    { type: 'warning', confirmButtonText: '删除', cancelButtonText: '取消' },
+  )
   await deleteResumeApi(row.id)
   ElMessage.success('已删除')
   await load()
 }
 
-async function onDownload(row: ResumeListItem) {
-  menuId.value = null
-  try {
-    await downloadResumeFile(row.id, row.original_filename || undefined)
-  } catch (e: unknown) {
-    ElMessage.error((e as Error).message || '下载失败')
-  }
-}
-
 function openEdit(row: ResumeListItem) {
-  menuId.value = null
   router.push(`/resumes/${row.id}/edit`)
 }
 
+function openAnalyze(row: ResumeListItem) {
+  router.push({ path: '/analysis', query: { resumeId: String(row.id) } })
+}
+
 function openVersions(row: ResumeListItem) {
-  menuId.value = null
   router.push(`/resumes/${row.id}/versions`)
 }
 
-function toggleMenu(id: number, e: Event) {
-  e.stopPropagation()
-  menuId.value = menuId.value === id ? null : id
-}
-
-function onDocClick() {
-  menuId.value = null
-}
-
-onMounted(() => {
-  load()
-  document.addEventListener('click', onDocClick)
-})
-onUnmounted(() => document.removeEventListener('click', onDocClick))
+onMounted(load)
 </script>
 
 <template>
-  <div style="min-height: 200px">
-    <div v-if="loading || uploading" class="tiny faint" style="margin-bottom: 12px">
-      {{ uploading ? '正在上传并解析…' : '加载中…' }}
-    </div>
-
+  <div class="resumes-page" v-loading="loading || uploading">
     <div class="page-head">
       <div class="grow">
         <div class="page-eyebrow"><span class="eyebrow">RESUME WORKSPACE</span></div>
         <h1>简历中心</h1>
-        <p class="sub">
-          集中管理投递用的每一份简历：上传 PDF / DOCX / 图片（PNG、JPG、WEBP）、规则解析与结构化编辑、版本管理。图片简历暂不 OCR，可手动完善字段。
-        </p>
+        <p class="sub">集中管理投递用的每一份简历：上传、规则解析、结构化编辑与版本管理。</p>
       </div>
       <div class="page-actions">
-        <button class="btn btn-outline" type="button" :disabled="uploading" @click="triggerUpload">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" width="16" height="16">
-            <path d="M12 16V4" /><path d="M7.5 8.5L12 4l4.5 4.5" /><path d="M4 15v3.5A1.5 1.5 0 0 0 5.5 20h13a1.5 1.5 0 0 0 1.5-1.5V15" />
-          </svg>
-          上传简历
-        </button>
-        <button class="btn btn-primary" type="button" @click="onCreate">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" width="16" height="16">
-            <path d="M12 5v14M5 12h14" />
-          </svg>
-          新建简历
-        </button>
+        <button class="btn btn-outline" type="button" :disabled="uploading" @click="triggerUpload">上传简历</button>
+        <button class="btn btn-primary" type="button" @click="onCreate">新建简历</button>
         <input
           ref="fileInput"
           type="file"
@@ -233,285 +204,263 @@ onUnmounted(() => document.removeEventListener('click', onDocClick))
       </div>
     </div>
 
-    <div class="card card-pad" style="margin-bottom: 16px; display: flex; gap: 20px; align-items: center; flex-wrap: wrap">
-      <div class="row gap-12">
-        <div class="list-icon blue" style="width: 38px; height: 38px; border-radius: 10px">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M12 3l9 5-9 5-9-5 9-5z" /><path d="M3 12.5l9 5 9-5" /><path d="M3 17l9 5 9-5" />
-          </svg>
-        </div>
-        <div>
-          <div class="tiny faint">简历版本总数</div>
-          <b class="mono" style="font-size: 18px">{{ stats.versions }}</b>
-        </div>
-      </div>
-      <div style="width: 1px; height: 32px; background: var(--line-2)" />
-      <div class="row gap-12">
-        <div class="list-icon green" style="width: 38px; height: 38px; border-radius: 10px">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-            <circle cx="12" cy="8" r="5" /><path d="M4 20c1.5-3.5 4.5-5 8-5s6.5 1.5 8 5" />
-          </svg>
-        </div>
-        <div>
-          <div class="tiny faint">已解析简历</div>
-          <b class="mono" style="font-size: 18px">
-            {{ stats.parsed }} <span class="tiny faint">/ {{ tabCounts.all }}</span>
-          </b>
-        </div>
-      </div>
-      <div style="width: 1px; height: 32px; background: var(--line-2)" />
-      <div class="row gap-12">
-        <div class="list-icon amber" style="width: 38px; height: 38px; border-radius: 10px">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-            <circle cx="12" cy="12" r="9" /><path d="M12 7v6l3.5 2" />
-          </svg>
-        </div>
-        <div>
-          <div class="tiny faint">最近更新</div>
-          <b style="font-size: 18px">{{ stats.latestLabel }}</b>
-        </div>
-      </div>
-      <div class="grow" />
-      <div class="tiny faint" style="max-width: 260px; line-height: 1.6">
-        支持 PDF / Word 上传；解析结果来自规则提取，需人工核对。
-      </div>
-    </div>
-
-    <div class="toolbar">
+    <div class="toolbar resumes-toolbar">
       <div class="row gap-6 wrap">
-        <button
-          class="chip-toggle"
-          :class="{ 'is-on': filter === 'all' }"
-          type="button"
-          @click="filter = 'all'"
-        >
-          全部 <span class="mono" style="opacity: 0.6">{{ tabCounts.all }}</span>
+        <button class="chip-toggle" :class="{ 'is-on': filter === 'all' }" type="button" @click="filter = 'all'">
+          全部 <span class="mono count">{{ tabCounts.all }}</span>
         </button>
-        <button
-          class="chip-toggle"
-          :class="{ 'is-on': filter === 'parsed' }"
-          type="button"
-          @click="filter = 'parsed'"
-        >
-          已解析 <span class="mono" style="opacity: 0.6">{{ tabCounts.parsed }}</span>
+        <button class="chip-toggle" :class="{ 'is-on': filter === 'failed' }" type="button" @click="filter = 'failed'">
+          解析失败 <span class="mono count">{{ tabCounts.failed }}</span>
         </button>
-        <button
-          class="chip-toggle"
-          :class="{ 'is-on': filter === 'parsing' }"
-          type="button"
-          @click="filter = 'parsing'"
-        >
-          解析中 <span class="mono" style="opacity: 0.6">{{ tabCounts.parsing }}</span>
-        </button>
-        <button
-          class="chip-toggle"
-          :class="{ 'is-on': filter === 'failed' }"
-          type="button"
-          @click="filter = 'failed'"
-        >
-          失败 <span class="mono" style="opacity: 0.6">{{ tabCounts.failed }}</span>
+        <button class="chip-toggle" :class="{ 'is-on': filter === 'parsing' }" type="button" @click="filter = 'parsing'">
+          解析中 <span class="mono count">{{ tabCounts.parsing }}</span>
         </button>
       </div>
-      <div class="search input-icon" style="margin-left: 8px">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round">
-          <circle cx="11" cy="11" r="7" /><path d="M20 20l-3.6-3.6" />
-        </svg>
-        <input v-model="query" class="input" placeholder="搜索简历名称或目标岗位" />
-      </div>
-      <div class="view-switch">
-        <button
-          type="button"
-          :class="{ 'is-active': viewMode === 'grid' }"
-          aria-label="卡片视图"
-          @click="viewMode = 'grid'"
-        >
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7">
-            <rect x="3.5" y="3.5" width="7" height="7" rx="1.5" />
-            <rect x="13.5" y="3.5" width="7" height="7" rx="1.5" />
-            <rect x="3.5" y="13.5" width="7" height="7" rx="1.5" />
-            <rect x="13.5" y="13.5" width="7" height="7" rx="1.5" />
-          </svg>
+      <div class="row gap-6 wrap resumes-toolbar-right">
+        <button class="chip-toggle" :class="{ 'is-on': sortBy === 'updated' }" type="button" @click="sortBy = 'updated'">
+          最近更新
         </button>
-        <button
-          type="button"
-          :class="{ 'is-active': viewMode === 'list' }"
-          aria-label="列表视图"
-          @click="viewMode = 'list'"
-        >
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7">
-            <path d="M8 6h13M8 12h13M8 18h13" />
-            <circle cx="4" cy="6" r="1.2" fill="currentColor" stroke="none" />
-            <circle cx="4" cy="12" r="1.2" fill="currentColor" stroke="none" />
-            <circle cx="4" cy="18" r="1.2" fill="currentColor" stroke="none" />
-          </svg>
+        <button class="chip-toggle" :class="{ 'is-on': sortBy === 'created' }" type="button" @click="sortBy = 'created'">
+          创建时间
         </button>
+        <span class="badge">{{ sortedFiltered.length }}</span>
       </div>
     </div>
 
-    <div v-if="!filtered.length" class="empty">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-        <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
-        <path d="M14 3v5h5" /><path d="M9 13h6M9 17h4" />
-      </svg>
-      <h4>没有匹配的简历</h4>
-      <p>换个关键词，或上传一份现有简历开始解析。</p>
-      <button class="btn btn-primary btn-sm" type="button" @click="triggerUpload">上传简历</button>
+    <div v-if="emptyKind === 'none'" class="empty resumes-empty-guide">
+      <h4>还没有简历</h4>
+      <p>上传一份 PDF / DOCX，或从空白模板开始新建。</p>
+      <div class="row gap-8 wrap resumes-empty-actions">
+        <button class="btn btn-outline" type="button" :disabled="uploading" @click="triggerUpload">上传简历</button>
+        <button class="btn btn-primary" type="button" @click="onCreate">新建简历</button>
+      </div>
     </div>
 
-    <div v-else-if="viewMode === 'grid'" class="resume-grid">
+    <div v-else-if="emptyKind === 'filter'" class="empty">
+      <h4>{{ filterEmptyText }}</h4>
+      <p>切换筛选条件，或返回「全部」查看所有简历。</p>
+      <button class="btn btn-outline btn-sm" type="button" @click="filter = 'all'">查看全部</button>
+    </div>
+
+    <div v-else class="resumes-list">
       <div
-        v-for="r in filtered"
+        v-for="r in sortedFiltered"
         :key="r.id"
-        class="resume-card"
-        @click="openEdit(r)"
+        class="card resumes-item"
+        :class="{ 'is-failed': r.parse_status === 'failed' }"
       >
-        <div class="rc-top">
-          <img class="rc-photo" src="/demo/resume-id-photo.jpg" alt="证件照" />
-          <div class="grow" style="min-width: 0">
-            <div class="row gap-6 wrap" style="margin-bottom: 2px">
-              <span class="badge" style="height: 18px; font-size: 9.5px">{{ sourceBadge(r) }}</span>
-              <span
-                class="badge"
-                :class="statusBadge(r.parse_status).cls"
-                style="height: 18px; font-size: 9.5px"
-              >
-                {{ statusBadge(r.parse_status).text }}
-              </span>
-            </div>
-            <h3 class="clamp-2">{{ r.title }}</h3>
-            <div class="rc-sub">
-              {{ r.basic_name || '姓名待完善' }} · {{ r.target_position || '目标岗位待完善' }}
-            </div>
+        <div class="resumes-item-main">
+          <div class="resumes-thumb" :class="fileKind(r).cls">
+            <span class="resumes-thumb-ext">{{ fileKind(r).label }}</span>
+            <span class="tiny faint resumes-thumb-name">{{ fileCaption(r) }}</span>
           </div>
-          <div class="rc-menu" @click.stop>
-            <button class="icon-btn" type="button" aria-label="简历操作" @click="toggleMenu(r.id, $event)">
-              <svg viewBox="0 0 24 24" fill="currentColor" width="18" height="18">
-                <circle cx="12" cy="5" r="1.6" /><circle cx="12" cy="12" r="1.6" /><circle cx="12" cy="19" r="1.6" />
-              </svg>
-            </button>
-            <div v-if="menuId === r.id" class="menu" style="position: absolute; right: 0; top: 36px; z-index: 20">
-              <button type="button" @click="openEdit(r)">编辑简历</button>
-              <button type="button" @click="openVersions(r)">版本管理（{{ r.current_version }}）</button>
-              <button v-if="r.original_filename" type="button" @click="onDownload(r)">下载原文件</button>
-              <hr />
-              <button class="danger" type="button" @click="onDelete(r)">删除简历</button>
+
+          <div class="resumes-mid grow">
+            <div class="row-title">{{ displayTitle(r) }}</div>
+            <div class="row-sub">{{ r.target_position || '未填写目标岗位' }}</div>
+            <div class="tiny faint">更新于 {{ formatDate(r.updated_at) }} · v{{ r.current_version || 1 }}</div>
+          </div>
+
+          <div class="resumes-right">
+            <span class="badge" :class="statusBadge(r.parse_status).cls">
+              {{ statusBadge(r.parse_status).text }}
+            </span>
+            <div class="resumes-actions">
+              <button class="btn btn-ghost btn-sm" type="button" @click="openEdit(r)">编辑</button>
+              <button class="btn btn-ghost btn-sm" type="button" @click="openAnalyze(r)">分析</button>
+              <button class="btn btn-ghost btn-sm" type="button" @click="openVersions(r)">版本</button>
+              <button class="btn btn-ghost btn-sm resumes-del" type="button" @click="onDelete(r)">删除</button>
             </div>
           </div>
         </div>
 
-        <div class="rc-score">
-          <template v-if="r.parse_status === 'parsed'">
-            <div>
-              <div class="tiny faint">解析状态</div>
-              <b class="mono" style="font-size: 18px">OK</b>
-            </div>
-            <div class="grow">
-              <div class="row-between tiny" style="margin-bottom: 5px">
-                <span class="muted">完整度</span>
-                <span class="mono">{{ completeness(r) }}%</span>
-              </div>
-              <div class="bar bar-sm"><i :style="{ width: completeness(r) + '%' }" /></div>
-            </div>
-          </template>
-          <template v-else-if="r.parse_status === 'failed'">
-            <div class="grow" style="padding: 4px 0">
-              <div style="font-size: 12px; font-weight: 550; color: var(--red)">解析失败</div>
-              <div class="tiny faint" style="margin-top: 4px">{{ r.parse_error || '请重新上传或手动编辑' }}</div>
-            </div>
-          </template>
-          <template v-else>
-            <div class="grow" style="padding: 4px 0">
-              <div class="row gap-8">
-                <span class="list-icon blue" style="width: 28px; height: 28px">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round">
-                    <path d="M4 12a8 8 0 0 1 14.5-4.5" /><path d="M20 12a8 8 0 0 1-14.5 4.5" /><path d="M20 4v4h-4M4 20v-4h4" />
-                  </svg>
-                </span>
-                <div>
-                  <div style="font-size: 12px; font-weight: 550">正在解析</div>
-                  <div class="tiny faint">规则提取文本与结构</div>
-                </div>
-              </div>
-              <div class="bar bar-sm" style="margin-top: 8px"><i :style="{ width: completeness(r) + '%' }" /></div>
-            </div>
-          </template>
-        </div>
-
-        <div class="rc-foot">
-          <span>
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" width="12" height="12" style="vertical-align: -1px">
-              <circle cx="12" cy="12" r="9" /><path d="M12 7v6l3.5 2" />
-            </svg>
-            {{ formatShort(r.updated_at) }}
-          </span>
-          <span>{{ statusBadge(r.parse_status).text }} · v{{ r.current_version }}</span>
-        </div>
-      </div>
-    </div>
-
-    <div v-else class="card">
-      <div class="table-wrap">
-        <table class="data-table">
-          <thead>
-            <tr>
-              <th>简历名称</th>
-              <th>目标岗位</th>
-              <th>更新时间</th>
-              <th>完整度</th>
-              <th>状态</th>
-              <th></th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr
-              v-for="r in filtered"
-              :key="r.id"
-              style="cursor: pointer"
-              @click="openEdit(r)"
+        <div v-if="r.parse_status === 'failed'" class="resumes-fail">
+          <button class="btn btn-ghost btn-sm" type="button" @click="toggleExpand(r.id)">
+            {{ isExpanded(r.id) ? '收起错误信息' : '查看解析错误' }}
+          </button>
+          <div v-if="isExpanded(r.id)" class="resumes-fail-body">
+            <p
+              class="resumes-fail-text"
+              :class="{ 'is-full': isErrorFull(r.id) }"
             >
-              <td>
-                <div class="row-title-cell">
-                  <b>{{ r.title }}</b>
-                  <span>v{{ r.current_version }} · {{ sourceBadge(r) }}</span>
-                </div>
-              </td>
-              <td class="muted">{{ r.target_position || '—' }}</td>
-              <td class="mono">{{ formatShort(r.updated_at) }}</td>
-              <td>
-                <div class="row gap-6" style="min-width: 110px">
-                  <div class="bar bar-sm" style="flex: 1"><i :style="{ width: completeness(r) + '%' }" /></div>
-                  <span class="mono tiny">{{ completeness(r) }}%</span>
-                </div>
-              </td>
-              <td>
-                <span class="badge" :class="statusBadge(r.parse_status).cls">
-                  {{ statusBadge(r.parse_status).text }}
-                </span>
-              </td>
-              <td class="right" @click.stop>
-                <div class="table-actions" style="position: relative">
-                  <button class="icon-btn" type="button" aria-label="更多" @click="toggleMenu(r.id, $event)">
-                    <svg viewBox="0 0 24 24" fill="currentColor" width="18" height="18">
-                      <circle cx="12" cy="5" r="1.6" /><circle cx="12" cy="12" r="1.6" /><circle cx="12" cy="19" r="1.6" />
-                    </svg>
-                  </button>
-                  <div
-                    v-if="menuId === r.id"
-                    class="menu"
-                    style="position: absolute; right: 0; top: 36px; z-index: 20"
-                  >
-                    <button type="button" @click="openEdit(r)">编辑简历</button>
-                    <button type="button" @click="openVersions(r)">版本管理</button>
-                    <button v-if="r.original_filename" type="button" @click="onDownload(r)">下载</button>
-                    <hr />
-                    <button class="danger" type="button" @click="onDelete(r)">删除</button>
-                  </div>
-                </div>
-              </td>
-            </tr>
-          </tbody>
-        </table>
+              {{ r.parse_error || '解析失败，未返回具体原因' }}
+            </p>
+            <button
+              v-if="(r.parse_error || '').length > 80"
+              class="btn btn-ghost btn-sm"
+              type="button"
+              @click="toggleErrorFull(r.id)"
+            >
+              {{ isErrorFull(r.id) ? '收起' : '展开全文' }}
+            </button>
+            <p class="tiny faint">建议：删除后重新上传一份更清晰的 PDF / DOCX。</p>
+          </div>
+        </div>
       </div>
     </div>
   </div>
 </template>
+
+<style scoped>
+.resumes-page {
+  min-height: 200px;
+}
+.resumes-toolbar {
+  margin-bottom: 14px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.resumes-toolbar-right {
+  margin-left: auto;
+}
+.resumes-toolbar .count {
+  opacity: 0.6;
+}
+.resumes-empty-guide {
+  padding: 36px 20px;
+}
+.resumes-empty-actions {
+  justify-content: center;
+  margin-top: 12px;
+}
+.resumes-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.resumes-item {
+  padding: 14px 16px;
+}
+.resumes-item-main {
+  display: grid;
+  grid-template-columns: 72px minmax(0, 1fr) auto;
+  gap: 14px;
+  align-items: center;
+}
+.resumes-thumb {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 72px;
+  min-height: 72px;
+  border-radius: 10px;
+  border: 1px solid var(--line-2);
+  background: var(--surface-2);
+  padding: 8px 6px;
+  text-align: center;
+}
+.resumes-thumb-ext {
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  color: var(--blue-ink);
+}
+.resumes-thumb.is-pdf .resumes-thumb-ext {
+  color: #a82a23;
+}
+.resumes-thumb.is-docx .resumes-thumb-ext {
+  color: #1d48d6;
+}
+.resumes-thumb.is-manual .resumes-thumb-ext {
+  color: var(--ink-2);
+}
+.resumes-thumb-name {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  word-break: break-all;
+  max-width: 100%;
+  line-height: 1.3;
+}
+.resumes-mid {
+  min-width: 0;
+}
+.resumes-mid .row-title {
+  font-size: 14px;
+  font-weight: 600;
+}
+.resumes-mid .row-sub {
+  margin-top: 3px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.resumes-mid .tiny {
+  margin-top: 4px;
+}
+.resumes-right {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  flex: none;
+}
+.resumes-actions {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 2px;
+  white-space: nowrap;
+}
+.resumes-del {
+  color: var(--red);
+}
+.resumes-fail {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--line-2);
+}
+.resumes-fail-body {
+  margin-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  align-items: flex-start;
+}
+.resumes-fail-text {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: #a82a23;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.resumes-fail-text.is-full {
+  display: block;
+  -webkit-line-clamp: unset;
+  overflow: visible;
+}
+
+@media (max-width: 1024px) {
+  .resumes-item-main {
+    grid-template-columns: 64px minmax(0, 1fr);
+  }
+  .resumes-right {
+    grid-column: 1 / -1;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+  }
+}
+
+@media (max-width: 768px) {
+  .resumes-item-main {
+    grid-template-columns: 56px minmax(0, 1fr);
+    gap: 10px;
+  }
+  .resumes-actions {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+  .resumes-toolbar-right {
+    margin-left: 0;
+    width: 100%;
+  }
+}
+</style>

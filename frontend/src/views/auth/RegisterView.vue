@@ -83,6 +83,17 @@ async function onSubmit() {
 
 <template>
   <div class="auth">
+    <div class="auth-fx" aria-hidden="true">
+      <span class="auth-fx-scan" />
+      <span class="auth-fx-beam" />
+      <span class="auth-fx-orb auth-fx-orb-a" />
+      <span class="auth-fx-orb auth-fx-orb-b" />
+      <span class="auth-fx-dot" />
+      <span class="auth-fx-dot" />
+      <span class="auth-fx-dot" />
+      <span class="auth-fx-dot" />
+    </div>
+
     <section class="auth-brand">
       <div class="auth-logo">
         <span class="mark">

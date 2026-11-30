@@ -193,8 +193,7 @@ const routes: RouteRecordRaw[] = [
   {
     path: '/admin/login',
     name: 'admin-login',
-    component: () => import('@/views/admin/AdminLoginView.vue'),
-    meta: { public: true, title: '管理后台登录' },
+    redirect: { path: '/login', query: { portal: 'admin' } },
   },
   {
     path: '/admin',
@@ -259,18 +258,17 @@ router.beforeEach(async (to) => {
 
   if (to.meta.public) {
     if (auth.isAuthenticated && (to.name === 'login' || to.name === 'register')) {
-      return { path: '/dashboard' }
-    }
-    if (auth.isAuthenticated && auth.user?.role === 'admin' && to.name === 'admin-login') {
-      return { path: '/admin/overview' }
+      return { path: auth.user?.role === 'admin' ? '/admin/overview' : '/dashboard' }
     }
     return true
   }
 
   if (to.meta.requiresAuth && !auth.isAuthenticated) {
     return {
-      path: isAdminRoute ? '/admin/login' : '/login',
-      query: { redirect: to.fullPath },
+      path: '/login',
+      query: isAdminRoute
+        ? { portal: 'admin', redirect: to.fullPath }
+        : { redirect: to.fullPath },
     }
   }
 

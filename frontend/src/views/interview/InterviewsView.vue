@@ -20,12 +20,26 @@ const form = ref({
   interview_type: '综合面试',
   difficulty: '中级',
   question_count: 6,
-  use_resume: true,
 })
 
 const selectedJob = computed(() => jobs.value.find((j) => j.id === form.value.job_id))
 const selectedResume = computed(() => resumes.value.find((r) => r.id === form.value.resume_id))
 const estMinutes = computed(() => form.value.question_count * 4)
+
+const latestSourceBadge = computed(() => {
+  const src = items.value[0]?.question_source
+  if (!src) return '尚未开始'
+  if (src === 'llm_generated') return '题目：大模型生成'
+  if (src === 'mixed') return '题目：混合来源'
+  if (src === 'rule_generated') return '题目：规则模板'
+  if (src === 'demo') return '题目：演示数据'
+  return '尚未开始'
+})
+
+const latestAnsweredReportId = computed(() => {
+  const hit = items.value.find((iv) => (iv.answered_count || 0) > 0)
+  return hit?.id
+})
 
 const typeOptions = ['自我介绍', '技术面试', '行为面试', '综合面试', '项目经验面试'] as const
 const diffOptions = ['初级', '中级', '高级'] as const
@@ -42,6 +56,74 @@ function onSelectType(t: (typeof typeOptions)[number]) {
   }
 }
 
+function formatDate(iso: string) {
+  return iso ? iso.replace('T', ' ').slice(0, 16) : '—'
+}
+
+function statusLabel(s: string) {
+  if (s === 'ready') return '待开始'
+  if (s === 'in_progress') return '进行中'
+  if (s === 'paused') return '已暂停'
+  if (s === 'submitted') return '已提交'
+  return s || '—'
+}
+
+function statusBadge(s: string) {
+  if (s === 'submitted') return 'badge-green'
+  if (s === 'in_progress' || s === 'paused') return 'badge-blue'
+  if (s === 'ready') return 'badge'
+  return 'badge'
+}
+
+function questionSourceLabel(src: string) {
+  if (src === 'llm_generated') return '大模型出题'
+  if (src === 'rule_generated') return '规则出题'
+  if (src === 'mixed') return '混合'
+  if (src === 'demo') return '演示'
+  return src || '—'
+}
+
+function questionSourceBadge(src: string) {
+  if (src === 'llm_generated') return 'badge-violet'
+  if (src === 'rule_generated') return 'badge-blue'
+  if (src === 'mixed') return 'badge-amber'
+  if (src === 'demo') return 'badge'
+  return 'badge'
+}
+
+function evaluationLabel(s: string) {
+  if (s === 'pending') return '待评价'
+  if (s === 'rule_evaluated') return '规则评价'
+  if (s === 'llm_evaluated') return '大模型评价'
+  return s || '—'
+}
+
+function evaluationBadge(s: string) {
+  if (s === 'llm_evaluated') return 'badge-violet'
+  if (s === 'rule_evaluated') return 'badge-blue'
+  if (s === 'pending') return 'badge-amber'
+  return 'badge'
+}
+
+function answeredCount(iv: InterviewItem) {
+  return iv.answered_count || 0
+}
+
+function isUnanswered(iv: InterviewItem) {
+  return answeredCount(iv) <= 0
+}
+
+function rowAction(iv: InterviewItem) {
+  if (iv.status !== 'submitted') {
+    return { text: '继续作答', path: `/interview/${iv.id}` }
+  }
+  return { text: '查看报告', path: `/interview/${iv.id}/report` }
+}
+
+function openRow(iv: InterviewItem) {
+  router.push(rowAction(iv).path)
+}
+
 async function load() {
   loading.value = true
   try {
@@ -52,8 +134,8 @@ async function load() {
     ])
     items.value = data.data.items
     total.value = data.data.total
-    resumes.value = r.data.data
-    jobs.value = j.data.data.items
+    resumes.value = Array.isArray(r.data.data) ? r.data.data : []
+    jobs.value = j.data.data.items || []
     if (form.value.resume_id == null && resumes.value.length) form.value.resume_id = resumes.value[0].id
     if (form.value.job_id == null && jobs.value.length) form.value.job_id = jobs.value[0].id
   } finally {
@@ -77,7 +159,8 @@ async function create() {
       difficulty: form.value.difficulty,
       question_count: form.value.question_count,
     })
-    ElMessage.success('已创建规则化面试')
+    const src = data.data.question_source
+    ElMessage.success(src === 'llm_generated' ? '已生成大模型出题面试' : '已生成规则模板面试')
     router.push(`/interview/${data.data.id}`)
   } catch (err: unknown) {
     const detail = (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail
@@ -87,52 +170,44 @@ async function create() {
   }
 }
 
-function formatDate(iso: string) {
-  return iso ? iso.replace('T', ' ').slice(0, 16) : '—'
-}
-
-function statusBadge(s: string) {
-  if (s === 'completed' || s === 'submitted') return 'badge-green'
-  if (s === 'in_progress' || s === 'started') return 'badge-blue'
-  return 'badge'
-}
-
 onMounted(load)
 </script>
 
 <template>
-  <div>
-    <div v-if="loading" class="tiny faint" style="margin-bottom: 12px">加载中…</div>
+  <div class="interviews-page">
+    <div v-if="loading" class="tiny faint interviews-loading">加载中…</div>
 
     <div class="page-head">
       <div class="grow">
         <div class="page-eyebrow"><span class="eyebrow">INTERVIEW SIMULATOR</span></div>
         <h1>AI 模拟面试</h1>
         <p class="sub">
-          按目标岗位与简历生成专属面试题，支持语音作答；含自我介绍专项，提交后 AI/规则打分并给出扣分原因。
+          按目标岗位与简历生成面试题；提交后按题目与评价的真实来源标注，不会伪称大模型或规则结果。
         </p>
       </div>
       <div class="page-actions">
         <span class="badge badge-violet">Beta</span>
-        <span class="demo-note">规则出题 · 非大模型</span>
+        <span class="demo-note">{{ latestSourceBadge }}</span>
       </div>
     </div>
 
-    <div class="banner banner-info" style="margin-bottom: 14px">
+    <div class="banner banner-info interviews-banner">
       <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7">
         <circle cx="12" cy="12" r="9" /><path d="M12 8v5M12 16.5v.5" />
       </svg>
-      <div>当前为规则模板出题 + 规则评价；配置 LLM_API_KEY 后可切换真实大模型。</div>
+      <div>
+        题目与评价均标注生成来源（大模型 / 规则引擎）；配置了大模型时优先使用，结果不会伪称来源。
+      </div>
     </div>
 
-    <div class="grid g-2-1" style="align-items: start">
+    <div class="grid g-2-1 interviews-grid">
       <div class="card">
         <div class="card-head">
           <div>
             <h3>面试设置</h3>
             <div class="tiny faint">完成设置后开始，预计 {{ estMinutes }} 分钟</div>
           </div>
-          <span class="badge">基于简历生成</span>
+          <span class="badge">基于简历与岗位</span>
         </div>
         <div class="card-body">
           <div class="form-grid">
@@ -148,7 +223,7 @@ onMounted(load)
               <div class="hint">面试题会围绕该岗位的 JD 关键词展开。</div>
             </div>
             <div class="field full">
-              <label>参考简历</label>
+              <label>参考简历<span class="req">*</span></label>
               <select
                 class="select"
                 :value="form.resume_id"
@@ -173,7 +248,7 @@ onMounted(load)
               </button>
             </div>
             <div class="hint">
-              「自我介绍」为专项模拟：完整介绍 + 压缩版 + 追问，提交后按结构打分并列出扣分原因；各类型答题页均支持语音输入。
+              「自我介绍」为专项模拟：完整介绍 + 压缩版 + 追问；提交后按结构给出反馈。
             </div>
           </div>
 
@@ -208,14 +283,11 @@ onMounted(load)
             </div>
           </div>
 
-          <div class="setting-row" style="border-top: 1px solid var(--line-2); margin-top: 4px">
+          <div class="setting-row interviews-resume-note">
             <div class="grow">
-              <b>根据简历生成专属题目</b>
-              <span>会引用你的项目经历、技能与投递岗位，追问更具体。</span>
+              <b>题目生成说明</b>
+              <span>题目生成会引用所选简历与岗位的关键词与经历，不支持脱离简历出题。</span>
             </div>
-            <label class="switch">
-              <input v-model="form.use_resume" type="checkbox" />
-            </label>
           </div>
         </div>
         <div class="card-foot row-between">
@@ -250,7 +322,7 @@ onMounted(load)
                 <circle cx="12" cy="12" r="9" /><path d="M12 8v5M12 16.5v.5" />
               </svg>
               <div>
-                建议安静环境；答题页可点「语音输入」。自我介绍请覆盖背景、亮点、岗位匹配与量化结果，便于打分与扣分说明。
+                建议安静环境作答。自我介绍请覆盖背景、亮点、岗位匹配与量化结果，便于评价与反馈。
               </div>
             </div>
           </div>
@@ -259,32 +331,55 @@ onMounted(load)
         <div class="card">
           <div class="card-head">
             <h3>历史练习</h3>
-            <span class="badge badge-green">{{ total }} 次</span>
+            <span class="badge">{{ total }} 次</span>
           </div>
-          <div class="card-body" style="padding-top: 6px">
+          <div class="card-body interviews-history-body">
             <div v-if="!items.length" class="empty">暂无面试记录</div>
             <div
               v-for="iv in items"
               :key="iv.id"
-              class="list-row"
-              style="cursor: pointer"
-              @click="router.push(`/interview/${iv.id}`)"
+              class="list-row interviews-row"
+              :class="{ 'is-unanswered': isUnanswered(iv) }"
+              @click="openRow(iv)"
             >
               <div class="list-icon violet">
                 <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7">
                   <path d="M12 3a3 3 0 0 1 3 3v6a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3z" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" />
                 </svg>
               </div>
-              <div class="grow">
+              <div class="grow interviews-row-main">
                 <div class="row-title">{{ iv.title || iv.job_title || '模拟面试' }}</div>
                 <div class="row-sub">
                   {{ iv.interview_type }} · {{ iv.difficulty }} · {{ formatDate(iv.created_at) }}
                 </div>
+                <div class="row gap-6 wrap interviews-row-tags">
+                  <span class="badge" :class="questionSourceBadge(iv.question_source)">
+                    {{ questionSourceLabel(iv.question_source) }}
+                  </span>
+                  <span class="badge" :class="evaluationBadge(iv.evaluation_status)">
+                    {{ evaluationLabel(iv.evaluation_status) }}
+                  </span>
+                  <span v-if="isUnanswered(iv)" class="badge interviews-unanswered-badge">
+                    未作答 {{ answeredCount(iv) }}/{{ iv.question_count }}
+                  </span>
+                  <span v-else class="mono tiny faint">
+                    已答 {{ answeredCount(iv) }}/{{ iv.question_count }}
+                  </span>
+                </div>
               </div>
-              <span class="badge" :class="statusBadge(iv.status)">{{ iv.status }}</span>
-              <b class="mono" style="margin-left: 8px">{{ iv.answered_count || 0 }}/{{ iv.question_count }}</b>
+              <div class="interviews-row-side">
+                <span class="badge" :class="statusBadge(iv.status)">{{ statusLabel(iv.status) }}</span>
+                <button
+                  class="btn btn-sm btn-outline"
+                  type="button"
+                  @click.stop="router.push(rowAction(iv).path)"
+                >
+                  {{ rowAction(iv).text }}
+                </button>
+              </div>
             </div>
-            <div v-if="total > items.length" class="row gap-8 mt-12" style="justify-content: center">
+
+            <div v-if="total > items.length" class="row gap-8 mt-12 interviews-pager">
               <button
                 class="btn btn-sm btn-outline"
                 type="button"
@@ -302,13 +397,14 @@ onMounted(load)
                 下一页
               </button>
             </div>
+
             <button
-              v-if="items.length"
+              v-if="latestAnsweredReportId"
               class="btn btn-outline btn-sm btn-block mt-12"
               type="button"
-              @click="router.push(`/interview/${items[0].id}/report`)"
+              @click="router.push(`/interview/${latestAnsweredReportId}/report`)"
             >
-              查看最近报告
+              查看最近有作答的报告
             </button>
           </div>
         </div>
@@ -316,3 +412,66 @@ onMounted(load)
     </div>
   </div>
 </template>
+
+<style scoped>
+.interviews-page {
+  min-width: 0;
+}
+.interviews-loading {
+  margin-bottom: 12px;
+}
+.interviews-banner {
+  margin-bottom: 14px;
+}
+.interviews-grid {
+  align-items: start;
+}
+.interviews-resume-note {
+  border-top: 1px solid var(--line-2);
+  margin-top: 4px;
+}
+.interviews-history-body {
+  padding-top: 6px;
+}
+.interviews-row {
+  cursor: pointer;
+  align-items: flex-start;
+  gap: 10px;
+}
+.interviews-row.is-unanswered {
+  opacity: 0.78;
+}
+.interviews-row-main {
+  min-width: 0;
+}
+.interviews-row-tags {
+  margin-top: 6px;
+}
+.interviews-unanswered-badge {
+  background: var(--surface-2);
+  color: var(--faint);
+  border-color: var(--line-2);
+}
+.interviews-row-side {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  flex: none;
+}
+.interviews-pager {
+  justify-content: center;
+}
+
+@media (max-width: 768px) {
+  .interviews-row {
+    flex-wrap: wrap;
+  }
+  .interviews-row-side {
+    width: 100%;
+    flex-direction: row;
+    justify-content: space-between;
+    align-items: center;
+  }
+}
+</style>

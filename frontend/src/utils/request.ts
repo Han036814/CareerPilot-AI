@@ -1,5 +1,6 @@
 import axios, { type AxiosError, type InternalAxiosRequestConfig } from 'axios'
 import { ElMessage } from 'element-plus'
+import { markApiResult } from '@/utils/health'
 import { clearToken, getToken } from '@/utils/storage'
 import router from '@/router'
 
@@ -23,7 +24,10 @@ request.interceptors.request.use((config: InternalAxiosRequestConfig) => {
 })
 
 request.interceptors.response.use(
-  (response) => response,
+  (response) => {
+    markApiResult(true)
+    return response
+  },
   (error: AxiosError<ApiResponse | { detail?: string }>) => {
     const status = error.response?.status
     const data = error.response?.data
@@ -41,12 +45,20 @@ request.interceptors.response.use(
       clearToken()
       if (router.currentRoute.value.path !== '/login') {
         ElMessage.error('登录已失效，请重新登录')
-        router.replace({ path: '/login', query: { redirect: router.currentRoute.value.fullPath } })
+        const fullPath = router.currentRoute.value.fullPath
+        const isAdmin = fullPath.startsWith('/admin')
+        router.replace({
+          path: '/login',
+          query: isAdmin
+            ? { portal: 'admin', redirect: fullPath }
+            : { redirect: fullPath },
+        })
       }
     } else if (status !== 422) {
       ElMessage.error(message)
     }
 
+    markApiResult(!!error.response && (error.response.status ?? 0) < 500)
     return Promise.reject(error)
   },
 )

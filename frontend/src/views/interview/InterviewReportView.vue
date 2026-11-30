@@ -3,6 +3,11 @@ import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { evaluateInterviewApi, interviewReportApi, type InterviewReport } from '@/api/interview'
+import {
+  evalStatusLabel,
+  evaluationAlertText,
+  evaluationSourceLabel,
+} from '@/utils/interviewLabels'
 
 type Deduction = { index?: number; category?: string; reason: string; points: number }
 
@@ -54,6 +59,35 @@ const flatDeductions = computed<Deduction[]>(() => {
   return fromItems
 })
 
+const headerTitle = computed(() => {
+  const iv = report.value?.interview
+  if (!iv) return ''
+  const title = (iv.title || '').trim()
+  const job = (iv.job_title || '').trim()
+  if (!job) return title
+  if (title === job) return title
+  if (title.endsWith(` · ${job}`) || title.endsWith(`·${job}`)) return title
+  return `${title} · ${job}`
+})
+
+const alertTitle = computed(() => evaluationAlertText(evaluation.value))
+
+const sourceLine = computed(() => {
+  if (!evaluation.value) return ''
+  return evaluationSourceLabel(
+    String(evaluation.value.provider || ''),
+    String(evaluation.value.model || ''),
+    String(evaluation.value.source || ''),
+  )
+})
+
+const canReEvaluate = computed(() => (report.value?.completed_questions || 0) > 0)
+
+const summaryText = computed(() => {
+  const s = evaluation.value?.summary
+  return typeof s === 'string' ? s : ''
+})
+
 function itemDeductions(it: Record<string, unknown>): Deduction[] {
   const deds = it.deductions
   if (!Array.isArray(deds)) return []
@@ -77,6 +111,10 @@ async function load() {
 }
 
 async function tryEvaluate() {
+  if (!canReEvaluate.value) {
+    ElMessage.warning('本次 0 题作答，先补充回答后再评价')
+    return
+  }
   try {
     await evaluateInterviewApi(Number(route.params.id))
     ElMessage.success('评价已更新（含扣分原因）')
@@ -93,45 +131,52 @@ onMounted(load)
 </script>
 
 <template>
-  <div v-loading="loading">
+  <div class="report-page" v-loading="loading">
     <div class="page-hero">
       <div>
         <h1>面试报告</h1>
-        <p v-if="report">{{ report.interview.title }} · {{ report.interview.job_title }}</p>
+        <p v-if="report">{{ headerTitle }}</p>
       </div>
-      <div style="display: flex; gap: 8px">
+      <div class="report-actions">
         <el-button @click="router.push(`/interview/${route.params.id}`)">返回答题</el-button>
-        <el-button type="primary" class="cp-btn-primary" @click="tryEvaluate">重新评价</el-button>
+        <el-button
+          type="primary"
+          class="cp-btn-primary"
+          :disabled="!canReEvaluate"
+          @click="tryEvaluate"
+        >
+          重新评价
+        </el-button>
       </div>
     </div>
 
+    <p v-if="report && !canReEvaluate" class="tiny faint report-zero-hint">
+      本次 0 题作答，先补充回答后再评价
+    </p>
+
     <el-alert
       v-if="report"
-      :title="report.evaluation_message || '当前为规则评价结果'"
+      :title="alertTitle"
       type="info"
       :closable="false"
       show-icon
-      style="margin-bottom: 14px"
+      class="report-alert"
     />
 
-    <div v-if="report" class="grid-2" style="margin-bottom: 14px">
+    <div v-if="report" class="grid-2 report-grid">
       <div class="cp-card section-card">
         <h3>概览</h3>
         <p>已完成 {{ report.completed_questions }} · 未完成 {{ report.unanswered_questions }}</p>
-        <p>评价状态：{{ report.evaluation_status }}</p>
+        <p>评价状态：{{ evalStatusLabel(report.evaluation_status) }}</p>
         <template v-if="evaluation">
-          <p style="font-size: 28px; font-weight: 700; margin: 10px 0 4px">
+          <p class="report-score">
             {{ evaluation.overall_score }}
-            <span style="font-size: 14px; font-weight: 500; opacity: 0.7">
-              / 100 · {{ evaluation.level }}
-            </span>
+            <span class="report-score-sub">/ 100 · {{ evaluation.level }}</span>
           </p>
-          <p class="faint">{{ evaluation.summary }}</p>
-          <p class="faint" style="margin-top: 6px">
-            {{ evaluation.provider }} · {{ evaluation.model }} · {{ evaluation.source }}
-          </p>
+          <p v-if="summaryText" class="faint">{{ summaryText }}</p>
+          <p v-if="sourceLine" class="faint report-source">{{ sourceLine }}</p>
         </template>
-        <h4 style="margin-top: 14px">建议</h4>
+        <h4 class="report-suggest-title">建议</h4>
         <ul class="muted">
           <li v-for="(s, i) in report.suggestions" :key="i">{{ s }}</li>
         </ul>
@@ -149,11 +194,12 @@ onMounted(load)
             </div>
           </div>
         </div>
-        <p v-else class="faint">暂无扣分项，或尚未生成评价。可点击「重新评价」。</p>
+        <p v-else-if="!evaluation" class="faint">尚未生成评价</p>
+        <p v-else class="faint">本次评价未记录扣分项（满分或未触发扣分）</p>
       </div>
     </div>
 
-    <div v-if="report" class="cp-card section-card" style="margin-bottom: 14px">
+    <div v-if="report" class="cp-card section-card report-items">
       <h3>分题评分</h3>
       <div v-if="items.length">
         <div v-for="it in items" :key="String(it.index)" class="item-block">
@@ -167,12 +213,13 @@ onMounted(load)
           </ul>
         </div>
       </div>
-      <p v-else class="faint">暂无分题评分，可点击「重新评价」。</p>
+      <p v-else-if="!evaluation" class="faint">尚未生成评价</p>
+      <p v-else class="faint">本次评价未返回分题评分</p>
     </div>
 
     <div v-if="report" class="cp-card section-card">
       <h3>题目与回答</h3>
-      <div v-for="q in report.interview.questions" :key="q.id" style="margin-bottom: 14px">
+      <div v-for="q in report.interview.questions" :key="q.id" class="qa-block">
         <b>Q{{ q.sort_order }} · {{ q.question_type }}</b>
         <p>{{ q.content }}</p>
         <pre class="ans">{{ q.answer_text || '（未作答）' }}</pre>
@@ -182,6 +229,45 @@ onMounted(load)
 </template>
 
 <style scoped>
+.report-page {
+  min-width: 0;
+}
+.report-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.report-zero-hint {
+  margin: -6px 0 12px;
+}
+.report-alert {
+  margin-bottom: 14px;
+}
+.report-grid {
+  margin-bottom: 14px;
+}
+.report-score {
+  font-size: 28px;
+  font-weight: 700;
+  margin: 10px 0 4px;
+}
+.report-score-sub {
+  font-size: 14px;
+  font-weight: 500;
+  opacity: 0.7;
+}
+.report-source {
+  margin-top: 6px;
+}
+.report-suggest-title {
+  margin-top: 14px;
+}
+.report-items {
+  margin-bottom: 14px;
+}
+.qa-block {
+  margin-bottom: 14px;
+}
 .ans {
   white-space: pre-wrap;
   background: var(--bg);
@@ -197,7 +283,9 @@ onMounted(load)
   padding: 8px 0;
   border-bottom: 1px solid var(--line);
 }
-.ded-row:last-child { border-bottom: none; }
+.ded-row:last-child {
+  border-bottom: none;
+}
 .ded-pts {
   flex-shrink: 0;
   min-width: 42px;
@@ -213,10 +301,19 @@ onMounted(load)
   display: inline-block;
   margin-right: 6px;
 }
-.item-block { margin-bottom: 14px; }
+.item-block {
+  margin-bottom: 14px;
+}
 .ded-list {
   margin: 6px 0 0;
   padding-left: 18px;
   font-size: 13px;
+}
+
+@media (max-width: 768px) {
+  .grid-2 {
+    display: flex;
+    flex-direction: column;
+  }
 }
 </style>

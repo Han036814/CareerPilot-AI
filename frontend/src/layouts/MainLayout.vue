@@ -1,11 +1,18 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessageBox } from 'element-plus'
 import { useAuthStore } from '@/stores/auth'
-import { membershipOverviewApi } from '@/api/membership'
+import { useMembershipStore } from '@/stores/membership'
+import { analyticsOverviewApi } from '@/api/analytics'
+import { listApplicationsApi } from '@/api/application'
+import { listInterviewsApi } from '@/api/interview'
+import { listJobsApi, type JobItem } from '@/api/job'
+import { listResumesApi, type ResumeListItem } from '@/api/resume'
+import { apiOk } from '@/utils/health'
 
 const auth = useAuthStore()
+const membership = useMembershipStore()
 const route = useRoute()
 const router = useRouter()
 const mobileOpen = ref(false)
@@ -13,9 +20,20 @@ const cmdkOpen = ref(false)
 const cmdkQuery = ref('')
 const notifyOpen = ref(false)
 const userMenuOpen = ref(false)
-const quotaUsed = ref(0)
-const quotaTotal = ref(60)
-const planName = ref('免费版')
+const notifyLoading = ref(false)
+const notifyAllFailed = ref(false)
+
+type CmdkItem = { key: string; label: string; path: string; group: '页面' | '简历' | '岗位'; hint?: string }
+type NotifyItem = { key: string; title: string; sub: string; path: string }
+
+const cmdkResumes = ref<ResumeListItem[]>([])
+const cmdkJobs = ref<JobItem[]>([])
+const cmdkIndexLoading = ref(false)
+const cmdkResumeFailed = ref(false)
+const cmdkJobFailed = ref(false)
+const cmdkActive = ref(0)
+
+const notifyItems = ref<NotifyItem[]>([])
 
 const ICONS: Record<string, string> = {
   grid: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/></svg>',
@@ -93,10 +111,87 @@ const visibleNavGroups = computed(() =>
 
 const flatNav = computed(() => visibleNavGroups.value.flatMap((g) => g.items))
 
+function fmtCmdkDate(iso?: string) {
+  if (!iso) return ''
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return String(iso).slice(0, 10)
+  const m = String(d.getMonth() + 1).padStart(2, '0')
+  const day = String(d.getDate()).padStart(2, '0')
+  return `${d.getFullYear()}-${m}-${day}`
+}
+
 const filteredNav = computed(() => {
   const q = cmdkQuery.value.trim().toLowerCase()
-  if (!q) return flatNav.value
-  return flatNav.value.filter((i) => i.label.toLowerCase().includes(q) || i.path.includes(q))
+  const items = !q
+    ? flatNav.value
+    : flatNav.value.filter((i) => i.label.toLowerCase().includes(q) || i.path.toLowerCase().includes(q))
+  return items.map((i) => ({
+    key: i.key,
+    label: i.label,
+    path: i.path,
+    group: '页面' as const,
+    hint: i.path,
+  }))
+})
+
+const filteredResumes = computed(() => {
+  const q = cmdkQuery.value.trim().toLowerCase()
+  if (!q) return [] as CmdkItem[]
+  return cmdkResumes.value
+    .filter((r) => {
+      const title = (r.title || '').toLowerCase()
+      const name = (r.basic_name || '').toLowerCase()
+      return title.includes(q) || name.includes(q)
+    })
+    .map((r) => ({
+      key: `resume-${r.id}`,
+      label: r.title || r.basic_name || '未命名简历',
+      path: `/resumes/${r.id}/edit`,
+      group: '简历' as const,
+      hint: fmtCmdkDate(r.updated_at),
+    }))
+})
+
+const filteredJobs = computed(() => {
+  const q = cmdkQuery.value.trim().toLowerCase()
+  if (!q) return [] as CmdkItem[]
+  return cmdkJobs.value
+    .filter((j) => {
+      const title = (j.title || '').toLowerCase()
+      const company = (j.company_name || '').toLowerCase()
+      return title.includes(q) || company.includes(q)
+    })
+    .map((j) => ({
+      key: `job-${j.id}`,
+      label: j.title,
+      path: `/jobs/${j.id}`,
+      group: '岗位' as const,
+      hint: j.company_name || '',
+    }))
+})
+
+const cmdkGroups = computed(() => {
+  const q = cmdkQuery.value.trim()
+  const groups: { title: string; items: CmdkItem[] }[] = []
+  if (filteredNav.value.length) {
+    groups.push({ title: `页面 ${filteredNav.value.length}`, items: filteredNav.value })
+  }
+  if (q && filteredResumes.value.length) {
+    groups.push({ title: `简历 ${filteredResumes.value.length}`, items: filteredResumes.value })
+  }
+  if (q && filteredJobs.value.length) {
+    groups.push({ title: `岗位 ${filteredJobs.value.length}`, items: filteredJobs.value })
+  }
+  return groups
+})
+
+const cmdkFlat = computed(() => cmdkGroups.value.flatMap((g) => g.items))
+
+const cmdkFailTip = computed(() => {
+  if (cmdkResumeFailed.value && cmdkJobFailed.value) return '简历/岗位暂不可搜'
+  if (cmdkResumeFailed.value) return '简历暂不可搜'
+  if (cmdkJobFailed.value) return '岗位暂不可搜'
+  return ''
 })
 
 const activeKey = computed(() => {
@@ -113,11 +208,116 @@ const activeKey = computed(() => {
 
 const crumbTitle = computed(() => String(route.meta.title || '工作台'))
 const crumbGroup = computed(() => String(route.meta.group || ''))
-const quotaPct = computed(() => {
-  if (!quotaTotal.value) return 0
-  return Math.min(100, Math.round((quotaUsed.value / quotaTotal.value) * 100))
-})
-const quotaLeft = computed(() => Math.max(0, quotaTotal.value - quotaUsed.value))
+const quotaPct = computed(() => membership.quotaPct)
+const quotaLeft = computed(() => membership.quotaLeft)
+const quotaTotal = computed(() => membership.quotaTotal)
+const planName = computed(() => membership.planName)
+async function loadCmdkIndex() {
+  cmdkIndexLoading.value = true
+  cmdkResumeFailed.value = false
+  cmdkJobFailed.value = false
+  try {
+    const [rs, jb] = await Promise.allSettled([
+      listResumesApi(),
+      listJobsApi({ page: 1, page_size: 20 }),
+    ])
+    if (rs.status === 'fulfilled') {
+      const raw = rs.value.data.data
+      const list = Array.isArray(raw) ? raw : []
+      cmdkResumes.value = list.slice(0, 10)
+    } else {
+      cmdkResumes.value = []
+      cmdkResumeFailed.value = true
+    }
+    if (jb.status === 'fulfilled') {
+      cmdkJobs.value = jb.value.data.data.items || []
+    } else {
+      cmdkJobs.value = []
+      cmdkJobFailed.value = true
+    }
+  } finally {
+    cmdkIndexLoading.value = false
+  }
+}
+
+function daysSince(iso?: string | null) {
+  if (!iso) return 0
+  const t = new Date(iso).getTime()
+  if (Number.isNaN(t)) return 0
+  return Math.floor((Date.now() - t) / 86_400_000)
+}
+
+async function loadNotifications() {
+  notifyLoading.value = true
+  notifyAllFailed.value = false
+  notifyItems.value = []
+  try {
+    const [ov, iv, ap] = await Promise.allSettled([
+      analyticsOverviewApi(),
+      listInterviewsApi({ page: 1, page_size: 20 }),
+      listApplicationsApi({ page: 1, page_size: 20 }),
+    ])
+
+    if (ov.status === 'rejected' && iv.status === 'rejected' && ap.status === 'rejected') {
+      notifyAllFailed.value = true
+      return
+    }
+
+    const items: NotifyItem[] = []
+
+    if (ov.status === 'fulfilled') {
+      const overview = ov.value.data.data
+      const pendingLabels: string[] = []
+      if (!auth.user?.profile?.target_position) pendingLabels.push('资料')
+      if ((overview.resume_count || 0) <= 0) pendingLabels.push('简历')
+      if ((overview.match_count || 0) <= 0) pendingLabels.push('匹配')
+      if ((overview.interview_count || 0) <= 0) pendingLabels.push('面试')
+      if (pendingLabels.length) {
+        items.push({
+          key: 'todo-pending',
+          title: `还有 ${pendingLabels.length} 项起步任务没完成`,
+          sub: pendingLabels.join(' / '),
+          path: '/dashboard',
+        })
+      }
+    }
+
+    if (iv.status === 'fulfilled') {
+      const list = (iv.value.data.data.items || []).filter((row) =>
+        ['submitted', 'completed', 'evaluated'].includes(String(row.status)),
+      )
+      if (list.length) {
+        const latest = list[0]
+        items.push({
+          key: 'interview-reports',
+          title: `有 ${list.length} 份面试报告可查看`,
+          sub: latest.job_title || latest.title || '模拟面试',
+          path: '/interview',
+        })
+      }
+    }
+
+    if (ap.status === 'fulfilled') {
+      const stale = (ap.value.data.data.items || []).filter((row) => {
+        if (!['applied', 'screening', 'written_test'].includes(String(row.status))) return false
+        return daysSince(row.apply_date || row.created_at) >= 14
+      })
+      if (stale.length) {
+        const sample = stale[0]
+        items.push({
+          key: 'apps-stale',
+          title: `${stale.length} 条投递超过 14 天没更新`,
+          sub: `${sample.company_name} · ${sample.job_title}`,
+          path: '/applications',
+        })
+      }
+    }
+
+    notifyItems.value = items.slice(0, 4)
+  } finally {
+    notifyLoading.value = false
+  }
+}
 
 async function onLogout() {
   userMenuOpen.value = false
@@ -142,11 +342,42 @@ function go(path: string) {
   router.push(path)
 }
 
+function openCmdk() {
+  cmdkOpen.value = true
+  cmdkQuery.value = ''
+  cmdkActive.value = 0
+}
+
+function openNotify() {
+  notifyOpen.value = !notifyOpen.value
+}
+
+function onCmdkEnter() {
+  const item = cmdkFlat.value[cmdkActive.value] || cmdkFlat.value[0]
+  if (item) go(item.path)
+}
+
+function onCmdkKeydown(e: KeyboardEvent) {
+  if (e.key === 'ArrowDown') {
+    e.preventDefault()
+    if (!cmdkFlat.value.length) return
+    cmdkActive.value = (cmdkActive.value + 1) % cmdkFlat.value.length
+  } else if (e.key === 'ArrowUp') {
+    e.preventDefault()
+    if (!cmdkFlat.value.length) return
+    cmdkActive.value = (cmdkActive.value - 1 + cmdkFlat.value.length) % cmdkFlat.value.length
+  }
+}
+
 function onKeydown(e: KeyboardEvent) {
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
     e.preventDefault()
-    cmdkOpen.value = !cmdkOpen.value
-    cmdkQuery.value = ''
+    if (cmdkOpen.value) {
+      cmdkOpen.value = false
+      cmdkQuery.value = ''
+    } else {
+      openCmdk()
+    }
   }
   if (e.key === 'Escape') {
     cmdkOpen.value = false
@@ -156,27 +387,35 @@ function onKeydown(e: KeyboardEvent) {
   }
 }
 
-async function refreshMembership() {
-  try {
-    const { data } = await membershipOverviewApi()
-    const usage = data.data.usage || {}
-    quotaUsed.value = Number(usage.ai_used ?? usage.used ?? 0)
-    quotaTotal.value = Number(usage.ai_total ?? usage.total ?? 60) || 60
-    planName.value = data.data.plan_name || '免费版'
-  } catch {
-    // keep defaults
-  }
+watch(cmdkOpen, (open) => {
+  if (open) void loadCmdkIndex()
+})
+
+watch(cmdkFlat, (list) => {
+  if (cmdkActive.value >= list.length) cmdkActive.value = Math.max(0, list.length - 1)
+})
+
+watch(cmdkQuery, () => {
+  cmdkActive.value = 0
+})
+
+watch(notifyOpen, (open) => {
+  if (open) void loadNotifications()
+})
+
+function onMembershipUpdated() {
+  void membership.refresh()
 }
 
 onMounted(async () => {
   window.addEventListener('keydown', onKeydown)
-  window.addEventListener('membership-updated', refreshMembership)
-  await refreshMembership()
+  window.addEventListener('membership-updated', onMembershipUpdated)
+  await membership.ensure()
 })
 
 onUnmounted(() => {
   window.removeEventListener('keydown', onKeydown)
-  window.removeEventListener('membership-updated', refreshMembership)
+  window.removeEventListener('membership-updated', onMembershipUpdated)
 })
 </script>
 
@@ -249,7 +488,7 @@ onUnmounted(() => {
           </template>
           <b>{{ crumbTitle }}</b>
         </div>
-        <div class="tb-search" role="button" tabindex="0" aria-label="搜索" @click="cmdkOpen = true">
+        <div class="tb-search" role="button" tabindex="0" aria-label="搜索" @click="openCmdk">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
             <circle cx="11" cy="11" r="7" />
             <path d="M20 20l-3.6-3.6" />
@@ -258,8 +497,8 @@ onUnmounted(() => {
           <span class="kbd">⌘K</span>
         </div>
         <div class="tb-actions">
-          <span class="badge badge-demo" title="业务数据来自真实后端">真实数据</span>
-          <button class="icon-btn tb-btn" aria-label="消息通知" @click="notifyOpen = !notifyOpen">
+          <span v-if="apiOk === false" class="badge badge-red" title="后端服务当前不可用">服务异常</span>
+          <button class="icon-btn tb-btn" aria-label="消息通知" @click="openNotify">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
               <path d="M18 9a6 6 0 1 0-12 0c0 5-2 6.5-2 6.5h16S18 14 18 9z" />
               <path d="M10.3 19a2 2 0 0 0 3.4 0" />
@@ -294,14 +533,33 @@ onUnmounted(() => {
             <circle cx="11" cy="11" r="7" />
             <path d="M20 20l-3.6-3.6" />
           </svg>
-          <input v-model="cmdkQuery" autofocus placeholder="跳转到页面…" @keydown.enter="filteredNav[0] && go(filteredNav[0].path)" />
+          <input
+            v-model="cmdkQuery"
+            autofocus
+            placeholder="搜索页面、简历、岗位…"
+            @keydown.enter.prevent="onCmdkEnter"
+            @keydown="onCmdkKeydown"
+          />
         </div>
         <div class="cmdk-list">
-          <button v-for="item in filteredNav" :key="item.key" class="cmdk-item" type="button" @click="go(item.path)">
-            <span>{{ item.label }}</span>
-            <span class="faint tiny">{{ item.path }}</span>
-          </button>
-          <div v-if="!filteredNav.length" class="empty" style="padding: 24px">无匹配页面</div>
+          <div v-if="cmdkFailTip" class="tiny faint" style="padding: 6px 12px 2px">{{ cmdkFailTip }}</div>
+          <div v-if="cmdkIndexLoading" class="tiny faint" style="padding: 6px 12px 2px">正在加载…</div>
+          <template v-for="group in cmdkGroups" :key="group.title">
+            <div class="tiny faint" style="padding: 8px 12px 4px">{{ group.title }}</div>
+            <button
+              v-for="item in group.items"
+              :key="item.key"
+              class="cmdk-item"
+              :class="{ 'is-active': cmdkFlat[cmdkActive]?.key === item.key }"
+              type="button"
+              @click="go(item.path)"
+              @mouseenter="cmdkActive = cmdkFlat.findIndex((x) => x.key === item.key)"
+            >
+              <span>{{ item.label }}</span>
+              <span class="faint tiny">{{ item.hint || item.path }}</span>
+            </button>
+          </template>
+          <div v-if="!cmdkIndexLoading && !cmdkFlat.length" class="empty" style="padding: 24px">没有匹配的结果</div>
         </div>
       </div>
     </div>
@@ -314,24 +572,32 @@ onUnmounted(() => {
           <button class="icon-btn" type="button" @click="notifyOpen = false">×</button>
         </div>
         <div class="drawer-body">
-          <div class="list-row">
-            <div class="grow">
-              <div class="row-title">欢迎使用 CareerPilot</div>
-              <div class="row-sub">从简历中心上传第一份简历开始</div>
+          <template v-if="notifyLoading">
+            <div v-for="i in 3" :key="`sk-${i}`" class="list-row">
+              <div class="grow">
+                <div class="row-title" style="height: 14px; width: 68%; background: var(--line-2); border-radius: 4px" />
+                <div class="row-sub" style="height: 12px; width: 42%; margin-top: 8px; background: var(--line-2); border-radius: 4px" />
+              </div>
             </div>
+          </template>
+          <div v-else-if="notifyAllFailed" class="empty" style="padding: 28px 12px">
+            提醒加载失败
+            <button type="button" class="faint" style="display: block; margin: 10px auto 0; border: 0; background: transparent; cursor: pointer; text-decoration: underline" @click="loadNotifications">重试</button>
           </div>
-          <div class="list-row is-link" @click="go('/interview')">
-            <div class="grow">
-              <div class="row-title">试试模拟面试</div>
-              <div class="row-sub">规则引擎出题与评价已可用</div>
+          <div v-else-if="!notifyItems.length" class="empty" style="padding: 28px 12px">暂无新通知</div>
+          <template v-else>
+            <div
+              v-for="n in notifyItems"
+              :key="n.key"
+              class="list-row is-link"
+              @click="go(n.path)"
+            >
+              <div class="grow">
+                <div class="row-title">{{ n.title }}</div>
+                <div class="row-sub">{{ n.sub }}</div>
+              </div>
             </div>
-          </div>
-          <div class="list-row is-link" @click="go('/match')">
-            <div class="grow">
-              <div class="row-title">去做岗位匹配</div>
-              <div class="row-sub">选择简历与岗位生成匹配报告</div>
-            </div>
-          </div>
+          </template>
         </div>
       </aside>
     </div>
@@ -414,7 +680,8 @@ onUnmounted(() => {
   cursor: pointer;
   text-align: left;
 }
-.cmdk-item:hover {
+.cmdk-item:hover,
+.cmdk-item.is-active {
   background: var(--blue-wash);
 }
 .drawer {
@@ -439,6 +706,7 @@ onUnmounted(() => {
 .drawer-body {
   padding: 8px 10px;
   overflow: auto;
+  min-height: 120px;
 }
 .user-menu {
   position: absolute;
