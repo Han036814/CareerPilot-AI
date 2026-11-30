@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
@@ -10,8 +10,17 @@ import {
   submitInterviewApi,
   type InterviewDetail,
 } from '@/api/interview'
+import { useCamera } from '@/composables/useCamera'
 import { useSpeechInput } from '@/composables/useSpeechInput'
 import { questionSourceLabel, statusLabel } from '@/utils/interviewLabels'
+
+const BEHAVIOR_RULES = [
+  '视线稳定：不要长时间低头看稿，目光保持在镜头附近',
+  '自然手势：回答时配合适度手势，避免双手长时间僵持',
+  '口语化表达：避免逐字朗读，允许自然的停顿与口语词',
+  '语速自然：建议每分钟 120–180 字',
+  '减少机械感：不要全程保持同一姿势与同一音调',
+] as const
 
 const route = useRoute()
 const router = useRouter()
@@ -46,6 +55,20 @@ const { listening, supported: speechSupported, toggle: toggleSpeech, stop: stopS
     answer.value = v
   },
 )
+
+const { cameraOn, cameraError, stream, startCamera, stopCamera } = useCamera()
+const videoEl = ref<HTMLVideoElement | null>(null)
+
+async function bindVideoStream() {
+  await nextTick()
+  if (videoEl.value) {
+    videoEl.value.srcObject = stream.value
+  }
+}
+
+watch(stream, () => {
+  void bindVideoStream()
+})
 
 async function load() {
   loading.value = true
@@ -159,7 +182,7 @@ onMounted(load)
       class="session-alert"
     />
 
-    <div v-if="detail" class="grid-2">
+    <div v-if="detail" class="grid-2 session-layout">
       <div class="cp-card section-card">
         <h3>题目列表</h3>
         <div
@@ -175,48 +198,89 @@ onMounted(load)
         </div>
       </div>
 
-      <div v-if="current" class="cp-card section-card">
-        <h3>第 {{ current.sort_order }} 题</h3>
-        <p>{{ current.content }}</p>
-        <p v-if="current.basis" class="faint session-basis">出题依据：{{ current.basis }}</p>
-        <el-alert
-          v-if="isIntroQuestion"
-          title="自我介绍建议：背景 → 技能/项目亮点 → 岗位匹配 → 求职动机；尽量带量化结果。支持语音输入。"
-          type="success"
-          :closable="false"
-          show-icon
-          class="session-intro-alert"
-        />
-        <div class="voice-bar">
-          <el-button
-            :type="listening ? 'danger' : 'primary'"
-            plain
-            :disabled="detail.status === 'submitted' || !speechSupported"
-            @click="toggleSpeech"
-          >
-            {{ listening ? '停止语音' : '语音输入' }}
-          </el-button>
-          <span v-if="listening" class="voice-live">正在听写…</span>
-          <span v-else-if="!speechSupported" class="faint session-voice-hint">当前浏览器不支持语音，请用 Chrome/Edge</span>
-          <span v-else class="faint session-voice-hint">需联网（浏览器云端识别）。点后说话，文本写入下方，可再改</span>
-        </div>
-        <el-input
-          v-model="answer"
-          type="textarea"
-          :rows="10"
-          :placeholder="isIntroQuestion ? '可用语音或键盘作答：完整自我介绍…' : '请填写真实回答，也可使用语音输入'"
-          :disabled="detail.status === 'submitted'"
-        />
-        <div class="session-foot-actions">
-          <el-button :disabled="detail.status === 'submitted'" @click="saveAnswer">保存回答</el-button>
-          <el-button
-            type="primary"
-            class="cp-btn-primary"
+      <div class="session-right">
+        <div v-if="current" class="cp-card section-card">
+          <h3>第 {{ current.sort_order }} 题</h3>
+          <p>{{ current.content }}</p>
+          <p v-if="current.basis" class="faint session-basis">出题依据：{{ current.basis }}</p>
+          <el-alert
+            v-if="isIntroQuestion"
+            title="自我介绍建议：背景 → 技能/项目亮点 → 岗位匹配 → 求职动机；尽量带量化结果。支持语音输入。"
+            type="success"
+            :closable="false"
+            show-icon
+            class="session-intro-alert"
+          />
+          <div class="voice-bar">
+            <el-button
+              :type="listening ? 'danger' : 'primary'"
+              plain
+              :disabled="detail.status === 'submitted' || !speechSupported"
+              @click="toggleSpeech"
+            >
+              {{ listening ? '停止语音' : '语音输入' }}
+            </el-button>
+            <span v-if="listening" class="voice-live">正在听写…</span>
+            <span v-else-if="!speechSupported" class="faint session-voice-hint">当前浏览器不支持语音，请用 Chrome/Edge</span>
+            <span v-else class="faint session-voice-hint">需联网（浏览器云端识别）。点后说话，文本写入下方，可再改</span>
+          </div>
+          <el-input
+            v-model="answer"
+            type="textarea"
+            :rows="10"
+            :placeholder="isIntroQuestion ? '可用语音或键盘作答：完整自我介绍…' : '请填写真实回答，也可使用语音输入'"
             :disabled="detail.status === 'submitted'"
-            @click="submit"
-          >
-            提交面试并打分
-          </el-button>
+          />
+          <div class="session-foot-actions">
+            <el-button :disabled="detail.status === 'submitted'" @click="saveAnswer">保存回答</el-button>
+            <el-button
+              type="primary"
+              class="cp-btn-primary"
+              :disabled="detail.status === 'submitted'"
+              @click="submit"
+            >
+              提交面试并打分
+            </el-button>
+          </div>
+        </div>
+
+        <div class="cp-card section-card camera-card">
+          <div class="camera-head">
+            <h3>线上面试监控</h3>
+            <span v-if="cameraOn" class="chip camera-live-chip">
+              <i class="camera-dot" />监控中
+            </span>
+          </div>
+
+          <div v-if="cameraError" class="camera-error">
+            <p class="tiny">{{ cameraError }}</p>
+            <button class="btn btn-sm btn-outline" type="button" @click="startCamera">重试</button>
+          </div>
+
+          <div v-else-if="!cameraOn" class="camera-idle">
+            <p class="tiny faint">开启摄像头，模拟线上面试环境。画面仅本地预览，不会上传。</p>
+            <button class="btn btn-sm btn-primary" type="button" @click="startCamera">开启摄像头</button>
+          </div>
+
+          <div v-else class="camera-preview">
+            <video
+              ref="videoEl"
+              class="camera-video"
+              autoplay
+              playsinline
+              muted
+            />
+            <button class="btn btn-sm btn-outline" type="button" @click="stopCamera">关闭摄像头</button>
+          </div>
+
+          <div class="behavior-box">
+            <div class="tiny faint behavior-title">线上面试行为要求</div>
+            <ol class="behavior-list">
+              <li v-for="(rule, i) in BEHAVIOR_RULES" :key="'cam-rule-' + i" class="tiny faint">
+                {{ i + 1 }}. {{ rule }}
+              </li>
+            </ol>
+          </div>
         </div>
       </div>
     </div>
@@ -234,6 +298,12 @@ onMounted(load)
 }
 .session-alert {
   margin-bottom: 14px;
+}
+.session-right {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
 }
 .q-item {
   padding: 10px;
@@ -280,6 +350,66 @@ onMounted(load)
   margin-top: 12px;
   flex-wrap: wrap;
 }
+.camera-card {
+  min-width: 0;
+}
+.camera-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+  flex-wrap: wrap;
+}
+.camera-head h3 {
+  margin: 0;
+}
+.camera-live-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.camera-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--green);
+  box-shadow: 0 0 0 3px rgba(14, 159, 110, 0.18);
+}
+.camera-idle,
+.camera-error,
+.camera-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  align-items: flex-start;
+}
+.camera-video {
+  width: 100%;
+  max-height: 380px;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  border-radius: 10px;
+  border: 1px solid var(--line-2);
+  background: #0b1b34;
+  transform: scaleX(-1);
+}
+.behavior-box {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px dashed var(--line-2);
+}
+.behavior-title {
+  margin-bottom: 6px;
+  font-weight: 600;
+}
+.behavior-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 4px;
+}
 @keyframes pulse {
   0%,
   100% {
@@ -291,7 +421,7 @@ onMounted(load)
 }
 
 @media (max-width: 768px) {
-  .grid-2 {
+  .session-layout {
     display: flex;
     flex-direction: column;
   }
