@@ -208,43 +208,256 @@ def seed(db, user) -> None:
         resumes.append(r)
 
     jobs_spec = [
-        ("AI 应用开发工程师", "星澜智能", "上海", "30-45K", ["Python", "FastAPI", "LangChain", "AI Agent"], True, 92),
-        ("后端开发工程师", "北辰数据", "上海", "25-40K", ["Python", "MySQL", "Redis", "Docker"], True, 85),
-        ("全栈工程师", "云图科技", "杭州", "28-42K", ["Vue3", "Python", "MySQL"], False, 78),
-        ("Agent 平台工程师", "拾光科技", "北京", "35-50K", ["AI Agent", "LangChain", "Python"], True, 88),
-        ("Java 后端", "恒远金融科技", "上海", "30-48K", ["Java", "Spring", "MySQL"], False, 55),
-        ("前端工程师", "星野教育", "远程", "20-35K", ["Vue3", "TypeScript"], False, 62),
-        ("数据平台工程师", "澜图信息", "深圳", "28-45K", ["Python", "MySQL", "Spark"], False, 70),
-        ("LLM 应用工程师", "明川网络", "上海", "32-48K", ["Python", "LLM", "FastAPI"], True, 90),
+        {
+            "title": "AI 应用工程师",
+            "company_name": "字节跳动",
+            "location": "北京",
+            "salary_text": "35-60K",
+            "description": "负责 AI 应用产品服务端研发，将大模型能力落地到业务场景，团队氛围好、成长空间大。",
+            "responsibilities": (
+                "1. 设计并开发 AI 应用服务端架构，保障高并发场景下的稳定性\n"
+                "2. 负责 LLM 接口封装、提示词管理与 Agent 编排\n"
+                "3. 建设效果评估与可观测体系，持续优化模型输出质量\n"
+                "4. 与算法团队协作，完成模型能力的产品化落地"
+            ),
+            "requirements": (
+                "1. 本科及以上学历，3 年以上服务端开发经验\n"
+                "2. 精通 Python 或 Go，熟悉 FastAPI / Django 等主流框架\n"
+                "3. 熟悉 LangChain 或自建 Agent 框架，有 LLM 应用落地经验\n"
+                "4. 熟悉 MySQL、Redis 与消息队列，具备性能调优能力"
+            ),
+            "required_skills": ["Python", "FastAPI", "LangChain", "AI Agent"],
+            "nice_to_have": ["Kubernetes", "提示词工程", "向量数据库"],
+            "is_favorite": True,
+        },
+        {
+            "title": "AI 应用开发工程师",
+            "company_name": "腾讯",
+            "location": "深圳",
+            "salary_text": "30-55K",
+            "description": "负责腾讯云 AI 应用产品研发，聚焦大模型应用层能力建设。",
+            "responsibilities": (
+                "1. 负责 AI 应用产品的后端研发与架构设计\n"
+                "2. 构建 Agent 工具链、RAG 检索与多轮对话能力\n"
+                "3. 参与提示词工程与模型效果调优\n"
+                "4. 保障服务高可用与性能指标达标"
+            ),
+            "requirements": (
+                "1. 3 年以上后端开发经验，熟悉 Python 或 Go\n"
+                "2. 熟悉大模型 API、RAG 与 Agent 开发范式\n"
+                "3. 熟悉 MySQL、Redis、消息队列等常用组件\n"
+                "4. 有 AI 应用产品上线经验者优先"
+            ),
+            "required_skills": ["Python", "AI Agent", "LangChain", "Redis"],
+            "nice_to_have": ["Go", "RAG", "向量数据库"],
+            "is_favorite": True,
+        },
+        {
+            "title": "通义 AI 应用工程师",
+            "company_name": "阿里巴巴",
+            "location": "杭州",
+            "salary_text": "32-58K",
+            "description": "参与通义大模型在业务场景的落地，负责应用层开发与模型效果优化。",
+            "responsibilities": (
+                "1. 负责大模型应用服务端研发，包括 Agent、RAG 与多模态能力接入\n"
+                "2. 设计提示词与评估体系，迭代模型输出质量\n"
+                "3. 与产品、算法协作完成业务场景落地\n"
+                "4. 建设稳定可观测的 AI 服务"
+            ),
+            "requirements": (
+                "1. 3 年以上开发经验，熟悉 Java 或 Python\n"
+                "2. 理解 LLM 应用架构，熟悉 RAG / Agent 开发\n"
+                "3. 熟悉分布式系统与常用中间件\n"
+                "4. 有搜索推荐或 NLP 背景者优先"
+            ),
+            "required_skills": ["Python", "Java", "AI Agent", "MySQL"],
+            "nice_to_have": ["RAG", "Spring", "分布式"],
+            "is_favorite": False,
+        },
+        {
+            "title": "文心一言应用开发工程师",
+            "company_name": "百度",
+            "location": "北京",
+            "salary_text": "30-50K",
+            "description": "负责文心大模型应用产品的研发，将模型能力接入具体业务场景。",
+            "responsibilities": (
+                "1. 负责大模型应用层后端研发\n"
+                "2. 构建对话、Agent 与内容生成等应用能力\n"
+                "3. 参与提示词优化与效果评估\n"
+                "4. 保障服务稳定性与扩展性"
+            ),
+            "requirements": (
+                "1. 3 年以上后端经验，熟悉 Python / Go / Java 之一\n"
+                "2. 熟悉大模型应用开发，有 RAG / Agent 经验优先\n"
+                "3. 熟悉常用数据库与缓存\n"
+                "4. 具备较强的工程落地能力"
+            ),
+            "required_skills": ["Python", "AI Agent", "MySQL", "Redis"],
+            "nice_to_have": ["Go", "RAG", "提示词工程"],
+            "is_favorite": False,
+        },
+        {
+            "title": "AI 应用开发工程师",
+            "company_name": "京东",
+            "location": "北京",
+            "salary_text": "28-48K",
+            "description": "负责京东零售 AI 应用研发，覆盖智能客服、导购与运营提效场景。",
+            "responsibilities": (
+                "1. 负责 AI 应用服务端开发与架构设计\n"
+                "2. 将 LLM 能力接入客服、导购等业务\n"
+                "3. 建设效果评估与监控体系\n"
+                "4. 与算法团队协作优化模型应用效果"
+            ),
+            "requirements": (
+                "1. 本科及以上，3 年以上后端开发经验\n"
+                "2. 熟悉 Python 或 Java，了解 LLM 应用开发\n"
+                "3. 熟悉 MySQL、Redis 与消息队列\n"
+                "4. 有电商业务经验者优先"
+            ),
+            "required_skills": ["Python", "Java", "MySQL", "Redis"],
+            "nice_to_have": ["AI Agent", "LangChain", "消息队列"],
+            "is_favorite": False,
+        },
+        {
+            "title": "AI 平台研发工程师",
+            "company_name": "美团",
+            "location": "北京",
+            "salary_text": "32-52K",
+            "description": "负责美团 AI 平台建设，为业务提供大模型接入与 Agent 编排能力。",
+            "responsibilities": (
+                "1. 负责 AI 平台核心服务研发\n"
+                "2. 建设大模型网关、Agent 编排与评测体系\n"
+                "3. 保障平台高可用与成本可控\n"
+                "4. 推动平台能力在业务场景落地"
+            ),
+            "requirements": (
+                "1. 3 年以上后端经验，熟悉 Python / Go / Java 之一\n"
+                "2. 熟悉分布式系统与中间件\n"
+                "3. 了解大模型应用架构\n"
+                "4. 有平台建设经验者优先"
+            ),
+            "required_skills": ["Python", "FastAPI", "MySQL", "Docker"],
+            "nice_to_have": ["Go", "Kubernetes", "大模型网关"],
+            "is_favorite": False,
+        },
+        {
+            "title": "伏羲 AI 应用工程师",
+            "company_name": "网易",
+            "location": "杭州",
+            "salary_text": "28-48K",
+            "description": "参与网易伏羲 AI 应用研发，将大模型能力落地游戏与泛娱乐场景。",
+            "responsibilities": (
+                "1. 负责 AI 应用服务端研发\n"
+                "2. 构建角色对话、内容生成等应用能力\n"
+                "3. 参与提示词工程与效果评测\n"
+                "4. 保障服务性能与稳定性"
+            ),
+            "requirements": (
+                "1. 3 年以上开发经验，熟悉 Python\n"
+                "2. 熟悉大模型 API 与 Agent 开发\n"
+                "3. 熟悉 MySQL、Redis\n"
+                "4. 对游戏或内容行业感兴趣者优先"
+            ),
+            "required_skills": ["Python", "AI Agent", "LangChain", "Redis"],
+            "nice_to_have": ["角色对话", "提示词工程", "Docker"],
+            "is_favorite": False,
+        },
+        {
+            "title": "AI 应用开发工程师",
+            "company_name": "小红书",
+            "location": "上海",
+            "salary_text": "30-55K",
+            "description": "负责小红书 AI 应用研发，覆盖内容理解、创作与社区体验优化场景。",
+            "responsibilities": (
+                "1. 负责 AI 应用产品服务端研发\n"
+                "2. 将大模型能力接入内容生产与分发链路\n"
+                "3. 建设效果评估与 A/B 实验体系\n"
+                "4. 保障服务高可用"
+            ),
+            "requirements": (
+                "1. 3 年以上后端经验，熟悉 Python / Go / Java 之一\n"
+                "2. 熟悉 LLM 应用开发，有 RAG / Agent 实战经验优先\n"
+                "3. 熟悉 MySQL、Redis 与消息队列\n"
+                "4. 有内容社区产品经验者优先"
+            ),
+            "required_skills": ["Python", "AI Agent", "LangChain", "MySQL"],
+            "nice_to_have": ["Go", "RAG", "推荐系统"],
+            "is_favorite": True,
+        },
+        {
+            "title": "AI 应用工程师",
+            "company_name": "哔哩哔哩",
+            "location": "上海",
+            "salary_text": "28-50K",
+            "description": "负责 B 站 AI 应用研发，覆盖智能弹幕、内容创作与社区运营场景。",
+            "responsibilities": (
+                "1. 负责 AI 应用服务端开发\n"
+                "2. 构建内容理解与生成能力\n"
+                "3. 参与模型效果评测与迭代\n"
+                "4. 保障服务稳定性"
+            ),
+            "requirements": (
+                "1. 3 年以上开发经验，熟悉 Python 或 Go\n"
+                "2. 了解大模型应用架构\n"
+                "3. 熟悉 MySQL、Redis\n"
+                "4. 有视频平台经验者优先"
+            ),
+            "required_skills": ["Python", "FastAPI", "MySQL", "Redis"],
+            "nice_to_have": ["Go", "AI Agent", "内容理解"],
+            "is_favorite": False,
+        },
+        {
+            "title": "大模型应用工程师",
+            "company_name": "智谱 AI",
+            "location": "北京",
+            "salary_text": "35-65K",
+            "description": "参与智谱大模型应用产品研发，推动模型能力在行业场景落地。",
+            "responsibilities": (
+                "1. 负责大模型应用后端研发与架构设计\n"
+                "2. 构建 Agent、RAG 与工具调用能力\n"
+                "3. 参与提示词工程与效果评估体系建设\n"
+                "4. 与模型团队协作优化应用效果"
+            ),
+            "requirements": (
+                "1. 3 年以上后端经验，精通 Python\n"
+                "2. 深入理解 LLM 应用开发范式\n"
+                "3. 熟悉 FastAPI、MySQL、Redis\n"
+                "4. 有大模型应用上线经验者优先"
+            ),
+            "required_skills": ["Python", "FastAPI", "LangChain", "AI Agent"],
+            "nice_to_have": ["RAG", "向量数据库", "Kubernetes"],
+            "is_favorite": True,
+        },
     ]
     jobs = []
-    for title, company, city, salary, skills, fav, score in jobs_spec:
+    for spec in jobs_spec:
+        skills = list(spec["required_skills"])
         j = JobPosition(
             user_id=uid,
-            title=title,
-            company_name=company,
-            location=city,
-            salary_text=salary,
+            title=spec["title"],
+            company_name=spec["company_name"],
+            location=spec["location"],
+            salary_text=spec["salary_text"],
             salary_negotiable=False,
             job_type="全职",
-            description=f"{company}招聘{title}。",
-            responsibilities="需求分析、系统设计、编码上线与稳定性保障。",
-            requirements="扎实工程能力，有线上问题排查经验。",
+            description=spec["description"],
+            responsibilities=spec["responsibilities"],
+            requirements=spec["requirements"],
             required_skills_json=json.dumps(skills, ensure_ascii=False),
-            nice_to_have_skills_json=json.dumps(["Kubernetes", "CI/CD"], ensure_ascii=False),
+            nice_to_have_skills_json=json.dumps(list(spec["nice_to_have"]), ensure_ascii=False),
             source="demo",
             status="active",
-            is_favorite=bool(fav),
+            is_favorite=bool(spec["is_favorite"]),
             is_deleted=0,
         )
         db.add(j)
         db.flush()
-        jobs.append((j, score, skills))
+        jobs.append((j, skills))
 
     main = resumes[0]
     structured = ResumeStructuredContent.model_validate(content)
     match_rows: list[JobMatchRecord] = []
-    for j, _score, _skills in jobs[:5]:
+    for j, _skills in jobs[:5]:
         job_out = to_job_out(j)
         report = run_match(structured, job_out)
         row = JobMatchRecord(
@@ -332,16 +545,14 @@ def seed(db, user) -> None:
             )
         )
 
-    for i, (title, score) in enumerate(
-        [("星澜智能 · 综合面试", 84), ("北辰数据 · 技术面试", 76), ("拾光科技 · 项目面试", 88)],
-        start=1,
-    ):
+    for i, score in enumerate([84, 76, 88], start=1):
         j = jobs[i - 1][0]
+        interview_kind = "综合面试" if i == 1 else ("技术面试" if i == 2 else "项目面试")
         iv = MockInterview(
             user_id=uid,
             resume_id=main.id,
             job_id=j.id,
-            title=title,
+            title=f"{j.company_name} · {interview_kind}",
             interview_type="综合面试" if i == 1 else ("技术面试" if i == 2 else "项目经验面试"),
             difficulty="中级",
             question_count=3,
