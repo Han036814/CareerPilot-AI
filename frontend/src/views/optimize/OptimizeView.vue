@@ -296,8 +296,19 @@ onMounted(async () => {
         <div class="page-eyebrow"><span class="eyebrow">OPTIMISATION STUDIO</span></div>
         <h1>AI 简历优化</h1>
         <p class="sub">
-          按目标岗位生成逐段建议：左右对照、逐条采纳后写入新版本。不会编造技能、经历或成果。
+          基于诊断结果改写简历，并生成可直接应用到简历的新版本。需要重新诊断请回到「AI 简历分析」。
         </p>
+      </div>
+      <div class="page-actions">
+        <button
+          class="btn btn-outline"
+          type="button"
+          :disabled="!resumeId"
+          :title="resumeId ? '' : '先选择简历'"
+          @click="router.push({ path: '/analysis', query: { resumeId: String(resumeId) } })"
+        >
+          查看诊断
+        </button>
       </div>
     </div>
 

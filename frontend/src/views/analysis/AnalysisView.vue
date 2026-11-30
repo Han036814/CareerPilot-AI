@@ -172,7 +172,7 @@ onMounted(load)
         <div class="page-eyebrow"><span class="eyebrow">AI RESUME REVIEW</span></div>
         <h1>AI 简历分析</h1>
         <p class="sub">
-          基于简历结构化内容给出完整度评分与可执行建议。结果会标注来源，不会伪称大模型输出。
+          只诊断不改写：给出结论、需要修正的问题与改进方向。要做实际改写并生成可应用的新版本，请用「AI 简历优化」。
         </p>
       </div>
       <div class="page-actions">
@@ -184,7 +184,7 @@ onMounted(load)
           type="button"
           @click="router.push({ path: '/optimize', query: selected ? { resumeId: String(selected) } : {} })"
         >
-          进入简历优化
+          带着问题去优化 →
         </button>
       </div>
     </div>
@@ -319,7 +319,7 @@ onMounted(load)
 
       <div class="card">
         <div class="card-head">
-          <h3>建议改进</h3>
+          <h3>改进方向（只读）</h3>
           <span class="badge badge-blue">{{ analyzing || analyzeError ? '—' : suggestions.length }}</span>
         </div>
         <div class="card-body analysis-list-body">
@@ -332,6 +332,7 @@ onMounted(load)
             <div class="grow analysis-issue-text">{{ item }}</div>
             <button class="btn btn-sm btn-outline" type="button" @click="goEdit">去编辑简历</button>
           </div>
+          <div class="tiny faint mt-8">以上为诊断结果，不直接修改简历内容；改写请到 AI 简历优化。</div>
         </div>
       </div>
     </div>
