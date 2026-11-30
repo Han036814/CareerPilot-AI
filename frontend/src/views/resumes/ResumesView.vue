@@ -180,6 +180,10 @@ function openVersions(row: ResumeListItem) {
   router.push(`/resumes/${row.id}/versions`)
 }
 
+function openDetail(row: ResumeListItem) {
+  router.push(`/resumes/${row.id}`)
+}
+
 onMounted(load)
 </script>
 
@@ -249,33 +253,32 @@ onMounted(load)
         class="card resumes-item"
         :class="{ 'is-failed': r.parse_status === 'failed' }"
       >
-        <div class="resumes-item-main">
+        <div class="resumes-item-main" role="link" tabindex="0" @click="openDetail(r)" @keydown.enter="openDetail(r)">
           <div class="resumes-thumb" :class="fileKind(r).cls">
             <span class="resumes-thumb-ext">{{ fileKind(r).label }}</span>
             <span class="tiny faint resumes-thumb-name">{{ fileCaption(r) }}</span>
           </div>
-
           <div class="resumes-mid grow">
             <div class="row-title">{{ displayTitle(r) }}</div>
             <div class="row-sub">{{ r.target_position || '未填写目标岗位' }}</div>
             <div class="tiny faint">更新于 {{ formatDate(r.updated_at) }} · v{{ r.current_version || 1 }}</div>
           </div>
+        </div>
 
-          <div class="resumes-right">
-            <span class="badge" :class="statusBadge(r.parse_status).cls">
-              {{ statusBadge(r.parse_status).text }}
-            </span>
-            <div class="resumes-actions">
-              <button class="btn btn-ghost btn-sm" type="button" @click="openEdit(r)">编辑</button>
-              <button class="btn btn-ghost btn-sm" type="button" @click="openAnalyze(r)">分析</button>
-              <button class="btn btn-ghost btn-sm" type="button" @click="openVersions(r)">版本</button>
-              <button class="btn btn-ghost btn-sm resumes-del" type="button" @click="onDelete(r)">删除</button>
-            </div>
+        <div class="resumes-item-foot" @click.stop>
+          <span class="badge" :class="statusBadge(r.parse_status).cls">
+            {{ statusBadge(r.parse_status).text }}
+          </span>
+          <div class="resumes-actions">
+            <button class="btn btn-ghost btn-sm" type="button" @click.stop="openEdit(r)">编辑</button>
+            <button class="btn btn-ghost btn-sm" type="button" @click.stop="openAnalyze(r)">分析</button>
+            <button class="btn btn-ghost btn-sm" type="button" @click.stop="openVersions(r)">版本</button>
+            <button class="btn btn-ghost btn-sm resumes-del" type="button" @click.stop="onDelete(r)">删除</button>
           </div>
         </div>
 
-        <div v-if="r.parse_status === 'failed'" class="resumes-fail">
-          <button class="btn btn-ghost btn-sm" type="button" @click="toggleExpand(r.id)">
+        <div v-if="r.parse_status === 'failed'" class="resumes-fail" @click.stop>
+          <button class="btn btn-ghost btn-sm" type="button" @click.stop="toggleExpand(r.id)">
             {{ isExpanded(r.id) ? '收起错误信息' : '查看解析错误' }}
           </button>
           <div v-if="isExpanded(r.id)" class="resumes-fail-body">
@@ -289,7 +292,7 @@ onMounted(load)
               v-if="(r.parse_error || '').length > 80"
               class="btn btn-ghost btn-sm"
               type="button"
-              @click="toggleErrorFull(r.id)"
+              @click.stop="toggleErrorFull(r.id)"
             >
               {{ isErrorFull(r.id) ? '收起' : '展开全文' }}
             </button>
@@ -325,18 +328,34 @@ onMounted(load)
   margin-top: 12px;
 }
 .resumes-list {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: 16px;
 }
 .resumes-item {
   padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  transition: transform .2s, box-shadow .2s, border-color .2s;
+}
+.resumes-item:hover {
+  transform: translateY(-2px);
 }
 .resumes-item-main {
   display: grid;
-  grid-template-columns: 72px minmax(0, 1fr) auto;
+  grid-template-columns: 72px minmax(0, 1fr);
   gap: 14px;
   align-items: center;
+  cursor: pointer;
+  min-width: 0;
+}
+.resumes-item-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
 }
 .resumes-thumb {
   display: flex;
@@ -391,24 +410,16 @@ onMounted(load)
 .resumes-mid .tiny {
   margin-top: 4px;
 }
-.resumes-right {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 8px;
-  flex: none;
-}
 .resumes-actions {
   display: flex;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   gap: 2px;
-  white-space: nowrap;
+  justify-content: flex-end;
 }
 .resumes-del {
   color: var(--red);
 }
 .resumes-fail {
-  margin-top: 10px;
   padding-top: 10px;
   border-top: 1px dashed var(--line-2);
 }
@@ -441,22 +452,15 @@ onMounted(load)
   .resumes-item-main {
     grid-template-columns: 64px minmax(0, 1fr);
   }
-  .resumes-right {
-    grid-column: 1 / -1;
-    flex-direction: row;
-    align-items: center;
-    justify-content: space-between;
-  }
 }
 
 @media (max-width: 768px) {
+  .resumes-list {
+    grid-template-columns: 1fr;
+  }
   .resumes-item-main {
     grid-template-columns: 56px minmax(0, 1fr);
     gap: 10px;
-  }
-  .resumes-actions {
-    flex-wrap: wrap;
-    justify-content: flex-end;
   }
   .resumes-toolbar-right {
     margin-left: 0;

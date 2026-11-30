@@ -45,6 +45,12 @@ const routes: RouteRecordRaw[] = [
         meta: { title: '简历中心', group: '求职准备' },
       },
       {
+        path: 'resumes/:id',
+        name: 'resume-detail',
+        component: () => import('@/views/resumes/ResumeDetailView.vue'),
+        meta: { title: '简历详情', group: '求职准备' },
+      },
+      {
         path: 'resumes/:id/edit',
         name: 'resume-edit',
         component: () => import('@/views/resumes/ResumeEditorView.vue'),
