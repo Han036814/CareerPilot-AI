@@ -81,7 +81,11 @@ const sourceLine = computed(() => {
   )
 })
 
-const canReEvaluate = computed(() => (report.value?.completed_questions || 0) > 0)
+const isDemoRecord = computed(() => String(evaluation.value?.source || '') === 'demo')
+
+const canReEvaluate = computed(
+  () => (report.value?.completed_questions || 0) > 0 && !isDemoRecord.value,
+)
 
 const summaryText = computed(() => {
   const s = evaluation.value?.summary
@@ -111,6 +115,10 @@ async function load() {
 }
 
 async function tryEvaluate() {
+  if (isDemoRecord.value) {
+    ElMessage.warning('演示报告不支持重新评价')
+    return
+  }
   if (!canReEvaluate.value) {
     ElMessage.warning('本次 0 题作答，先补充回答后再评价')
     return
@@ -150,7 +158,13 @@ onMounted(load)
       </div>
     </div>
 
-    <p v-if="report && !canReEvaluate" class="tiny faint report-zero-hint">
+    <p v-if="report && isDemoRecord" class="tiny faint report-zero-hint">
+      该报告为演示种子数据（demo），不支持重新评价，以免覆盖原始演示分数。
+    </p>
+    <p
+      v-else-if="report && !isDemoRecord && (report.completed_questions || 0) === 0"
+      class="tiny faint report-zero-hint"
+    >
       本次 0 题作答，先补充回答后再评价
     </p>
 
