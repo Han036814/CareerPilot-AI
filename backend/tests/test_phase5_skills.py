@@ -185,3 +185,47 @@ def test_gap_analysis_reuses_phase3_and_isolates(client: TestClient):
     got = client.get(f"{API}/skills/gap-analysis/{data['id']}", headers=h1)
     assert got.status_code == 200
     assert got.json()["data"]["id"] == data["id"]
+
+
+def test_gap_analysis_with_confirmed_skill(client: TestClient):
+    """Confirmed skill not in job gap must land in user_confirmed without ValidationError."""
+    h = _register(client, "gcf")
+    rid = _resume(client, h)
+    job = client.post(
+        f"{API}/jobs",
+        headers=h,
+        json={
+            "title": "后端工程师",
+            "company_name": "ConfirmGapCo",
+            "required_skills": ["Python", "FastAPI"],
+            "nice_to_have_skills": [],
+            "responsibilities": "开发 API",
+            "requirements": "熟悉 Python",
+        },
+    )
+    assert job.status_code == 200, job.text
+    jid = job.json()["data"]["id"]
+
+    created = client.post(
+        f"{API}/skills",
+        headers=h,
+        json={"skill_name": "Java", "category": "programming_language", "status": "to_learn"},
+    )
+    assert created.status_code == 200, created.text
+    sid = created.json()["data"]["id"]
+    confirmed = client.post(f"{API}/skills/{sid}/confirm", headers=h, json={"note": "会用"})
+    assert confirmed.status_code == 200, confirmed.text
+    assert confirmed.json()["data"]["status"] == "confirmed"
+
+    gap = client.post(
+        f"{API}/skills/gap-analysis",
+        headers=h,
+        json={"resume_id": rid, "job_id": jid},
+    )
+    assert gap.status_code == 200, gap.text
+    confirmed_skills = gap.json()["data"]["result"]["user_confirmed"]
+    java = next((x for x in confirmed_skills if x["skill"] == "Java" or x["canonical"] == "java"), None)
+    assert java is not None, confirmed_skills
+    assert java["priority_reason"] == "用户确认掌握，但不在本岗位差距清单中"
+    assert java["why_learn"] == "可按需写入简历"
+    assert java["source_jobs"] == []

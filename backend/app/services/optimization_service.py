@@ -137,6 +137,123 @@ class OptimizationService:
         row.status = "discarded"
         return self._to_out(self.opts.save(row))
 
+    @staticmethod
+    def _char_overlap_ratio(a: str, b: str) -> float:
+        stop = set("的了是在和与及或等其被把对从到为有无这那也就都而及以之与于并按将很非常")
+        punct = set("，。！？、；：""''\"'（）【】[]()《》\n\t\r ·-—_/\\")
+
+        def chars(s: str) -> set[str]:
+            out: set[str] = set()
+            for c in s:
+                if c.isspace() or c in punct or c in stop:
+                    continue
+                out.add(c.lower())
+            return out
+
+        sa, sb = chars(a or ""), chars(b or "")
+        if not sa and not sb:
+            return 1.0
+        if not sa or not sb:
+            return 0.0
+        return len(sa & sb) / len(sa | sb)
+
+    @staticmethod
+    def _normalize_llm_indices(
+        items: list,
+        length: int,
+    ) -> list[tuple[int, int, dict]]:
+        """Return list of (ordinal_1based, normalized_0based_idx, item)."""
+        raw: list[tuple[int, dict]] = []
+        for item in items or []:
+            if not isinstance(item, dict):
+                continue
+            try:
+                idx = int(item.get("index", -1))
+            except (TypeError, ValueError):
+                continue
+            raw.append((idx, item))
+
+        idxs = [i for i, _ in raw]
+        one_based = False
+        if idxs and max(idxs) >= 1 and all(i >= 1 for i in idxs) and max(idxs) <= length:
+            # All indices look 1-based and fit length after -1
+            one_based = True
+        if any(i == 0 for i in idxs):
+            one_based = False
+
+        out: list[tuple[int, int, dict]] = []
+        for n, (idx, item) in enumerate(raw, start=1):
+            norm = idx - 1 if one_based else idx
+            out.append((n, norm, item))
+        return out
+
+    def _apply_llm_section_polish(
+        self,
+        *,
+        kind: str,
+        suggestions: list[SectionSuggestion],
+        items: list,
+        length: int,
+        get_orig_desc,
+        set_polished_desc,
+    ) -> None:
+        seen: set[int] = set()
+        ordered = [s for s in suggestions if s.section.startswith(f"{kind}_")]
+
+        def resolve_target(idx: int, n: int) -> SectionSuggestion | None:
+            section_key = f"{kind}_{idx}"
+            target = next((s for s in suggestions if s.section == section_key), None)
+            if target is None and 0 <= n - 1 < len(ordered):
+                target = ordered[n - 1]
+            return target
+
+        def keep_original_with_warning(target: SectionSuggestion | None, msg: str) -> None:
+            if not target:
+                return
+            section_idx = None
+            if target.section.startswith(f"{kind}_"):
+                try:
+                    section_idx = int(target.section.split("_", 1)[1])
+                except (TypeError, ValueError):
+                    section_idx = None
+            if section_idx is not None and 0 <= section_idx < length:
+                keep = (get_orig_desc(section_idx) or "").strip() or target.original
+            else:
+                keep = target.original if target.original != "（空）" else target.candidate
+            target.candidate = keep
+            warns = list(target.warnings or [])
+            warns.append(msg)
+            target.warnings = warns
+
+        for n, idx, item in self._normalize_llm_indices(items, length):
+            desc = str(item.get("description") or "").strip()
+            target = resolve_target(idx, n)
+            if idx < 0 or idx >= length or idx in seen or not desc:
+                keep_original_with_warning(
+                    target, f"第 {n} 条润色未匹配到原文段落，已保留原文"
+                )
+                continue
+            seen.add(idx)
+            orig_desc = (get_orig_desc(idx) or "").strip()
+            if not orig_desc:
+                keep_original_with_warning(
+                    target, f"第 {n} 条润色未匹配到原文段落，已保留原文"
+                )
+                continue
+            if self._char_overlap_ratio(orig_desc, desc) < 0.15:
+                keep_original_with_warning(
+                    target, f"第 {n} 条润色与原文关联度过低，已保留原文"
+                )
+                continue
+
+            set_polished_desc(idx, desc)
+            section_key = f"{kind}_{idx}"
+            for s in suggestions:
+                if s.section == section_key:
+                    s.candidate = desc
+                    s.suggestion = "大模型润色：在不新增事实的前提下优化表达。"
+                    s.rules_applied = list(dict.fromkeys([*(s.rules_applied or []), "llm_polish"]))
+
     def _llm_polish(
         self,
         original: ResumeStructuredContent,
@@ -155,16 +272,17 @@ class OptimizationService:
             "required_skills": required[:16],
             "self_evaluation": original.self_evaluation or "",
             "work": [
-                {"company": w.company, "title": w.title, "description": w.description or ""}
-                for w in original.work_experience[:4]
+                {"index": i, "company": w.company, "title": w.title, "description": w.description or ""}
+                for i, w in enumerate(original.work_experience[:4])
             ],
             "projects": [
-                {"name": p.name, "role": p.role, "description": p.description or ""}
-                for p in original.projects[:4]
+                {"index": i, "name": p.name, "role": p.role, "description": p.description or ""}
+                for i, p in enumerate(original.projects[:4])
             ],
         }
         system = (
             "你是中文简历润色助手。只能改写已有表述，禁止新增技能、公司、项目、数字成果。"
+            "index 必须从 0 开始，对应输入 work/projects 数组的下标（与输入中的 index 字段一致）。"
             "输出 JSON：{self_evaluation, work:[{index, description}], projects:[{index, description}], notes:[]}"
         )
         result = provider.chat(
@@ -180,44 +298,37 @@ class OptimizationService:
 
         se = str(parsed.get("self_evaluation") or "").strip()
         if se and (original.self_evaluation or "").strip():
-            polished.self_evaluation = se
-            for s in suggestions:
-                if s.section == "self_evaluation":
-                    s.candidate = se
-                    s.suggestion = "大模型润色：在不新增事实的前提下优化表达。"
-                    s.rules_applied = list(dict.fromkeys([*(s.rules_applied or []), "llm_polish"]))
+            if self._char_overlap_ratio(original.self_evaluation or "", se) < 0.15:
+                for s in suggestions:
+                    if s.section == "self_evaluation":
+                        s.candidate = original.self_evaluation or s.original
+                        warns = list(s.warnings or [])
+                        warns.append("自我评价润色与原文关联度过低，已保留原文")
+                        s.warnings = warns
+            else:
+                polished.self_evaluation = se
+                for s in suggestions:
+                    if s.section == "self_evaluation":
+                        s.candidate = se
+                        s.suggestion = "大模型润色：在不新增事实的前提下优化表达。"
+                        s.rules_applied = list(dict.fromkeys([*(s.rules_applied or []), "llm_polish"]))
 
-        for item in parsed.get("work") or []:
-            if not isinstance(item, dict):
-                continue
-            try:
-                idx = int(item.get("index", -1))
-            except (TypeError, ValueError):
-                continue
-            desc = str(item.get("description") or "").strip()
-            if 0 <= idx < len(polished.work_experience) and desc:
-                if (original.work_experience[idx].description or "").strip():
-                    polished.work_experience[idx].description = desc
-                    for s in suggestions:
-                        if s.section == f"work_{idx}":
-                            s.candidate = desc
-                            s.rules_applied = list(dict.fromkeys([*(s.rules_applied or []), "llm_polish"]))
-
-        for item in parsed.get("projects") or []:
-            if not isinstance(item, dict):
-                continue
-            try:
-                idx = int(item.get("index", -1))
-            except (TypeError, ValueError):
-                continue
-            desc = str(item.get("description") or "").strip()
-            if 0 <= idx < len(polished.projects) and desc:
-                if (original.projects[idx].description or "").strip():
-                    polished.projects[idx].description = desc
-                    for s in suggestions:
-                        if s.section == f"project_{idx}":
-                            s.candidate = desc
-                            s.rules_applied = list(dict.fromkeys([*(s.rules_applied or []), "llm_polish"]))
+        self._apply_llm_section_polish(
+            kind="work",
+            suggestions=suggestions,
+            items=list(parsed.get("work") or []),
+            length=len(polished.work_experience),
+            get_orig_desc=lambda i: original.work_experience[i].description,
+            set_polished_desc=lambda i, d: setattr(polished.work_experience[i], "description", d),
+        )
+        self._apply_llm_section_polish(
+            kind="project",
+            suggestions=suggestions,
+            items=list(parsed.get("projects") or []),
+            length=len(polished.projects),
+            get_orig_desc=lambda i: original.projects[i].description,
+            set_polished_desc=lambda i, d: setattr(polished.projects[i], "description", d),
+        )
 
         # Safety: still never invent skills beyond original+evidenced reorder already applied
         self._assert_no_invented_skills(original, polished)
@@ -383,7 +494,19 @@ class OptimizationService:
             suggestions=suggestions,
             optimized_content=ResumeStructuredContent.model_validate_json(row.optimized_content_json),
             applied_version_number=row.applied_version_number,
-            disclaimer="当前为规则化简历优化，暂未接入大模型服务。" + " " + DISCLAIMER,
+            disclaimer=self._disclaimer_for(row.method, suggestions),
             created_at=row.created_at,
             updated_at=row.updated_at,
         )
+
+    @staticmethod
+    def _disclaimer_for(method: str, suggestions: list[SectionSuggestion]) -> str:
+        used_llm = method == LLM_METHOD or any(
+            "llm_polish" in (s.rules_applied or []) for s in suggestions
+        )
+        if used_llm:
+            return (
+                "本结果由规则匹配与模型润色共同生成，仅改写已有表述，未新增事实，"
+                "不代表独立大模型分析结论。"
+            )
+        return "当前为规则化简历优化，暂未接入大模型服务。" + " " + DISCLAIMER

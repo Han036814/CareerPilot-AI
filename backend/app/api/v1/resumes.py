@@ -167,4 +167,10 @@ def analyze_resume(
     current_user: User = Depends(get_current_user),
 ):
     data = ResumeService(db).ai_analyze(current_user, resume_id)
-    return ApiResponse(data=data, message="规则分析完成（非大模型）")
+    provider = str((data or {}).get("provider") or "")
+    model = str((data or {}).get("model") or "")
+    if provider == "rule-engine":
+        message = "规则分析完成（非大模型）"
+    else:
+        message = f"大模型分析完成（{provider}/{model}）"
+    return ApiResponse(data=data, message=message)

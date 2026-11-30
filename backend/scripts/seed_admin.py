@@ -301,7 +301,7 @@ def main() -> int:
         print("==== ADMIN LOGIN ====")
         print(f"email:    {ADMIN_EMAIL}")
         print(f"password: {ADMIN_PASSWORD}")
-        print("open:     http://127.0.0.1:5175/admin/login")
+        print("open:     http://127.0.0.1:5175/login?portal=admin")
         return 0
     except Exception as exc:  # noqa: BLE001
         db.rollback()

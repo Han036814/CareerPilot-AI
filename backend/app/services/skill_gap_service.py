@@ -156,7 +156,7 @@ class SkillGapService:
                     status="confirmed",
                     priority="low",
                     priority_reason="用户确认掌握，但不在本岗位差距清单中",
-                    why="可按需写入简历",
+                    why_learn="可按需写入简历",
                     source_jobs=[],
                     note=s.note or "",
                     matched=False,
