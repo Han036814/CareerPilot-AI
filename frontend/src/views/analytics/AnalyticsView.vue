@@ -274,14 +274,21 @@ onUnmounted(() => {
         </ul>
       </div>
 
-      <div class="cp-card section-card apps-note" v-if="apps">
-        <h3>投递分析口径</h3>
+      <div
+        class="cp-card section-card apps-note"
+        v-if="apps?.denominator_notes && Object.keys(apps.denominator_notes).length"
+      >
+        <div class="row-between wrap gap-8">
+          <h3>投递分析口径（来自后端）</h3>
+          <span class="tiny faint">数值口径由接口 denominator_notes 提供</span>
+        </div>
         <p class="muted">
-          Offer 转化率 = 已录用 ÷ 已进入投递流程记录数（排除待投递/已撤回），单位 %。
-          当前 Offer 转化率：{{ apps.offer_conversion_rate == null ? '—' : `${fmt1(apps.offer_conversion_rate)}%` }}
-          · 面试转化率：{{ apps.interview_conversion_rate == null ? '—' : `${fmt1(apps.interview_conversion_rate)}%` }}
+          当前 Offer 转化率
+          {{ apps.offer_conversion_rate == null ? '—' : `${fmt1(apps.offer_conversion_rate)}%` }}
+          · 面试转化率
+          {{ apps.interview_conversion_rate == null ? '—' : `${fmt1(apps.interview_conversion_rate)}%` }}
         </p>
-        <ul v-if="apps.denominator_notes" class="faint notes-list">
+        <ul class="faint notes-list">
           <li v-for="(v, k) in apps.denominator_notes" :key="k">
             <b>{{ denomLabel(String(k)) }}：</b>{{ v }}
           </li>
