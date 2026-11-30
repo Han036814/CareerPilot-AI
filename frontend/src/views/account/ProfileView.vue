@@ -1,20 +1,39 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { useAuthStore } from '@/stores/auth'
 import { listResumesApi } from '@/api/resume'
 import { listApplicationsApi } from '@/api/application'
 import { membershipOverviewApi } from '@/api/membership'
+import { listSkillsApi, type SkillItem } from '@/api/skill'
 
 const auth = useAuthStore()
 const router = useRouter()
 const saving = ref(false)
 const pwdSaving = ref(false)
 const activeNav = ref('sec-profile')
-const resumeCount = ref(0)
-const appCount = ref(0)
-const planName = ref('免费版')
+const resumeCount = ref<number | null>(null)
+const appCount = ref<number | null>(null)
+const planName = ref('')
+const planCode = ref('')
+const skills = ref<SkillItem[]>([])
+
+const PROFILE_FIELDS: [string, string][] = [
+  ['nickname', '昵称'],
+  ['real_name', '姓名'],
+  ['phone', '手机号'],
+  ['gender', '性别'],
+  ['city', '所在城市'],
+  ['education', '学历'],
+  ['years_of_experience', '工作年限'],
+  ['target_position', '目标岗位'],
+  ['target_city', '期望城市'],
+  ['expected_salary', '期望薪资'],
+  ['bio', '个人简介'],
+]
+
+const fieldLabel: Record<string, string> = Object.fromEntries(PROFILE_FIELDS)
 
 const form = reactive({
   nickname: '',
@@ -45,6 +64,35 @@ const notify = reactive({
   product: false,
 })
 
+function isFieldFilled(val: unknown): boolean {
+  if (typeof val === 'number') return !Number.isNaN(val)
+  if (val == null) return false
+  return String(val).trim() !== ''
+}
+
+const filledCount = computed(() => {
+  let n = 0
+  for (const [key] of PROFILE_FIELDS) {
+    if (isFieldFilled((form as Record<string, unknown>)[key])) n += 1
+  }
+  return n
+})
+
+const missingLabels = computed(() => {
+  const labels: string[] = []
+  for (const [key, label] of PROFILE_FIELDS) {
+    if (!isFieldFilled((form as Record<string, unknown>)[key])) labels.push(label)
+  }
+  return labels
+})
+
+const completenessPct = computed(() => Math.round((filledCount.value / 11) * 100))
+
+const confirmedCount = computed(() => skills.value.filter((s) => s.status === 'confirmed').length)
+
+const visibleSkills = computed(() => skills.value.slice(0, 8))
+const skillsOverflow = computed(() => Math.max(0, skills.value.length - 8))
+
 function loadNotifyPrefs() {
   try {
     const raw = localStorage.getItem(NOTIFY_KEY)
@@ -57,22 +105,7 @@ function loadNotifyPrefs() {
 
 function saveNotifyPrefs() {
   localStorage.setItem(NOTIFY_KEY, JSON.stringify({ ...notify }))
-  ElMessage.success('通知偏好已保存到本机')
 }
-
-const completeness = computed(() => {
-  let n = 20
-  if (form.nickname) n += 10
-  if (form.real_name) n += 8
-  if (form.phone) n += 8
-  if (form.city) n += 8
-  if (form.target_position) n += 14
-  if (form.target_city) n += 8
-  if (form.expected_salary) n += 8
-  if (form.bio) n += 8
-  if (form.education) n += 8
-  return Math.min(100, n)
-})
 
 function syncForm() {
   const u = auth.user
@@ -96,6 +129,20 @@ function scrollTo(id: string) {
   if (t) t.scrollIntoView({ behavior: 'smooth', block: 'start' })
 }
 
+function extractError(err: unknown, fallback: string): string {
+  const detail = (err as { response?: { data?: { detail?: unknown } } })?.response?.data?.detail
+  if (typeof detail === 'string') return detail
+  if (Array.isArray(detail) && detail.length > 0) {
+    const first = detail[0] as { loc?: unknown[]; msg?: string }
+    const loc = first?.loc
+    const last = Array.isArray(loc) ? loc[loc.length - 1] : undefined
+    if (typeof last === 'string' && fieldLabel[last]) {
+      return `${fieldLabel[last]}填写有误`
+    }
+  }
+  return fallback
+}
+
 async function saveProfile() {
   if (!form.nickname || form.nickname.trim().length < 2) {
     ElMessage.warning('昵称至少 2 个字符')
@@ -103,11 +150,18 @@ async function saveProfile() {
   }
   saving.value = true
   try {
-    await auth.updateProfile({ ...form })
+    const payload: Record<string, unknown> = { ...form }
+    if (
+      payload.years_of_experience === '' ||
+      payload.years_of_experience == null ||
+      Number.isNaN(Number(payload.years_of_experience))
+    ) {
+      delete payload.years_of_experience
+    }
+    await auth.updateProfile(payload)
     ElMessage.success('资料已保存')
   } catch (err: unknown) {
-    const detail = (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail
-    ElMessage.error(typeof detail === 'string' ? detail : '保存失败')
+    ElMessage.error(extractError(err, '保存失败'))
   } finally {
     saving.value = false
   }
@@ -141,10 +195,30 @@ async function savePassword() {
     pwdForm.new_password = ''
     pwdForm.confirm = ''
   } catch (err: unknown) {
-    const detail = (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail
-    ElMessage.error(typeof detail === 'string' ? detail : '修改失败')
+    ElMessage.error(extractError(err, '修改失败'))
   } finally {
     pwdSaving.value = false
+  }
+}
+
+let sectionObserver: IntersectionObserver | null = null
+
+function setupSectionObserver() {
+  const ids = ['sec-profile', 'sec-intent', 'sec-skills', 'sec-security']
+  sectionObserver = new IntersectionObserver(
+    (entries) => {
+      const visible = entries
+        .filter((e) => e.isIntersecting)
+        .sort((a, b) => b.intersectionRatio - a.intersectionRatio)
+      if (visible[0]?.target?.id) {
+        activeNav.value = visible[0].target.id
+      }
+    },
+    { rootMargin: '-30% 0px -60% 0px', threshold: [0, 0.25, 0.5, 1] },
+  )
+  for (const id of ids) {
+    const el = document.getElementById(id)
+    if (el) sectionObserver.observe(el)
   }
 }
 
@@ -152,23 +226,38 @@ onMounted(async () => {
   if (!auth.user) await auth.fetchMe()
   syncForm()
   loadNotifyPrefs()
-  try {
-    const [r, a, m] = await Promise.all([
-      listResumesApi(),
-      listApplicationsApi({ page: 1, page_size: 1 }),
-      membershipOverviewApi(),
-    ])
-    resumeCount.value = r.data.data.length
-    appCount.value = a.data.data.total
-    planName.value = m.data.data.plan_name
-  } catch {
-    // optional stats
+  setupSectionObserver()
+
+  const results = await Promise.allSettled([
+    listResumesApi(),
+    listApplicationsApi({ page: 1, page_size: 1 }),
+    membershipOverviewApi(),
+    listSkillsApi(),
+  ])
+
+  if (results[0].status === 'fulfilled') {
+    resumeCount.value = results[0].value.data.data.length
   }
+  if (results[1].status === 'fulfilled') {
+    appCount.value = results[1].value.data.data.total
+  }
+  if (results[2].status === 'fulfilled') {
+    planName.value = results[2].value.data.data.plan_name
+    planCode.value = results[2].value.data.data.plan_code
+  }
+  if (results[3].status === 'fulfilled') {
+    skills.value = results[3].value.data.data || []
+  }
+})
+
+onUnmounted(() => {
+  sectionObserver?.disconnect()
+  sectionObserver = null
 })
 </script>
 
 <template>
-  <div>
+  <div class="profile-page">
     <div class="page-head">
       <div class="grow">
         <div class="page-eyebrow"><span class="eyebrow">ACCOUNT SETTINGS</span></div>
@@ -182,19 +271,19 @@ onMounted(async () => {
       </div>
     </div>
 
-    <div class="profile-head" style="margin-bottom: 16px">
-      <div class="avatar-edit">
-        <span class="avatar avatar-lg">{{ auth.initial }}</span>
-      </div>
-      <div class="grow" style="min-width: 200px">
+    <div class="profile-head profile-head-block">
+      <span class="avatar avatar-lg" title="头像上传暂未开放">{{ auth.initial }}</span>
+      <div class="grow identity">
         <div class="row gap-8 wrap">
-          <h2 style="font-size: 18px">{{ auth.displayName }}</h2>
-          <span class="badge badge-violet">{{ planName }}</span>
-          <span class="badge badge-green">资料完整度 {{ completeness }}%</span>
+          <h2 class="identity-name">{{ auth.displayName }}</h2>
+          <span v-if="planName" class="badge" :class="planCode === 'pro' ? 'badge-violet' : ''">{{ planName }}</span>
+          <span class="badge badge-green">资料完整度（已填 {{ filledCount }}/11 项）</span>
         </div>
         <div class="row gap-12 wrap tiny muted mt-4">
           <span v-if="form.city">{{ form.city }}</span>
-          <span v-if="form.years_of_experience != null">{{ form.years_of_experience }} 年经验</span>
+          <span v-if="form.years_of_experience != null && !Number.isNaN(form.years_of_experience)">
+            {{ form.years_of_experience }} 年经验
+          </span>
           <span>{{ auth.user?.email }}</span>
         </div>
         <div class="keyword-row mt-8">
@@ -204,14 +293,14 @@ onMounted(async () => {
         </div>
       </div>
       <div class="row gap-8">
-        <div class="stat-mini"><b>{{ resumeCount }}</b><span>简历</span></div>
-        <div class="stat-mini"><b>{{ appCount }}</b><span>投递</span></div>
-        <div class="stat-mini"><b>{{ completeness }}</b><span>完整度</span></div>
+        <div class="stat-mini"><b>{{ resumeCount ?? '—' }}</b><span>简历</span></div>
+        <div class="stat-mini"><b>{{ appCount ?? '—' }}</b><span>投递</span></div>
+        <div class="stat-mini"><b>{{ filledCount }}</b><span>已填项</span></div>
       </div>
     </div>
 
-    <div class="grid g-3-1" style="align-items: start">
-      <div class="col gap-16" style="min-width: 0">
+    <div class="grid g-3-1 profile-cols">
+      <div class="col gap-16 main-col">
         <div id="sec-profile" class="card">
           <div class="card-head">
             <div>
@@ -294,17 +383,16 @@ onMounted(async () => {
                 <label>期望城市</label>
                 <input v-model="form.target_city" class="input" placeholder="如：上海 / 杭州" />
               </div>
-              <div class="field">
-                <label>学历</label>
-                <input v-model="form.education" class="input" placeholder="用于匹配参考" />
-              </div>
             </div>
           </div>
         </div>
 
         <div id="sec-skills" class="card">
           <div class="card-head">
-            <h3>技能信息</h3>
+            <div>
+              <h3>技能信息</h3>
+              <div class="tiny faint">共 {{ skills.length }} 项 · 已确认 {{ confirmedCount }} 项</div>
+            </div>
             <button class="btn btn-sm btn-outline" type="button" @click="router.push('/skills')">技能中心</button>
           </div>
           <div class="card-body">
@@ -314,10 +402,18 @@ onMounted(async () => {
               </svg>
               <div>技能会用于岗位匹配与技能差距分析，请只填写真实掌握的内容。可在技能中心维护详细条目。</div>
             </div>
-            <div class="row gap-8 wrap mt-12">
-              <span v-if="form.target_position" class="chip chip-blue">{{ form.target_position }}</span>
-              <span v-if="form.education" class="chip">{{ form.education }}</span>
-              <span v-if="!form.target_position && !form.education" class="faint tiny">暂无技能标签，请完善求职意向或前往技能中心</span>
+            <div v-if="skills.length" class="row gap-8 wrap mt-12">
+              <span
+                v-for="s in visibleSkills"
+                :key="s.id"
+                class="chip"
+                :title="s.status_label"
+              >{{ s.skill_name }}</span>
+              <span v-if="skillsOverflow > 0" class="chip">+{{ skillsOverflow }}</span>
+            </div>
+            <div v-else class="col gap-8 mt-12">
+              <span class="faint tiny">暂无技能，去技能中心添加</span>
+              <button class="btn btn-sm btn-outline" type="button" @click="router.push('/skills')">去技能中心</button>
             </div>
           </div>
         </div>
@@ -327,7 +423,7 @@ onMounted(async () => {
             <h3>账户安全</h3>
             <span class="badge badge-green">JWT 鉴权</span>
           </div>
-          <div class="card-body" style="padding-top: 4px">
+          <div class="card-body card-body-tight">
             <div class="setting-row">
               <div class="list-icon blue">
                 <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7">
@@ -339,7 +435,7 @@ onMounted(async () => {
                 <span>建议每 6 个月更新；需同时包含字母与数字，至少 8 位</span>
               </div>
             </div>
-            <div class="form-grid" style="margin-top: 8px">
+            <div class="form-grid intent-grid">
               <div class="field">
                 <label>原密码</label>
                 <input v-model="pwdForm.old_password" class="input" type="password" autocomplete="current-password" />
@@ -363,7 +459,7 @@ onMounted(async () => {
       <div class="col gap-16">
         <div class="card">
           <div class="card-head"><h3>设置导航</h3></div>
-          <div class="card-body" style="padding: 8px">
+          <div class="card-body nav-body">
             <div class="nav-mini">
               <button type="button" :class="{ 'is-active': activeNav === 'sec-profile' }" @click="scrollTo('sec-profile')">个人资料</button>
               <button type="button" :class="{ 'is-active': activeNav === 'sec-intent' }" @click="scrollTo('sec-intent')">求职意向</button>
@@ -377,39 +473,39 @@ onMounted(async () => {
 
         <div class="card">
           <div class="card-head"><h3>消息通知</h3></div>
-          <div class="card-body" style="padding-top: 4px">
-            <div class="setting-row" style="padding: 11px 0">
-              <div class="grow"><b>面试提醒</b><span>面试前提醒（本地偏好）</span></div>
-              <label class="switch"><input v-model="notify.interview" type="checkbox" /></label>
+          <div class="card-body card-body-tight">
+            <div class="setting-row notify-row">
+              <div class="grow"><b>面试提醒</b><span>记录是否希望收到面试提醒</span></div>
+              <label class="switch"><input v-model="notify.interview" type="checkbox" @change="saveNotifyPrefs" /></label>
             </div>
-            <div class="setting-row" style="padding: 11px 0">
-              <div class="grow"><b>投递跟进</b><span>投递后提醒主动跟进</span></div>
-              <label class="switch"><input v-model="notify.followup" type="checkbox" /></label>
+            <div class="setting-row notify-row">
+              <div class="grow"><b>投递跟进</b><span>记录是否希望在投递后跟进</span></div>
+              <label class="switch"><input v-model="notify.followup" type="checkbox" @change="saveNotifyPrefs" /></label>
             </div>
-            <div class="setting-row" style="padding: 11px 0">
-              <div class="grow"><b>AI 分析完成</b><span>分析或优化完成时通知</span></div>
-              <label class="switch"><input v-model="notify.ai_done" type="checkbox" /></label>
+            <div class="setting-row notify-row">
+              <div class="grow"><b>AI 分析完成</b><span>记录是否希望分析完成时通知</span></div>
+              <label class="switch"><input v-model="notify.ai_done" type="checkbox" @change="saveNotifyPrefs" /></label>
             </div>
-            <div class="setting-row" style="padding: 11px 0">
-              <div class="grow"><b>岗位推荐</b><span>每周推荐匹配岗位</span></div>
-              <label class="switch"><input v-model="notify.job_rec" type="checkbox" /></label>
+            <div class="setting-row notify-row">
+              <div class="grow"><b>岗位推荐</b><span>记录是否关注每周岗位推荐</span></div>
+              <label class="switch"><input v-model="notify.job_rec" type="checkbox" @change="saveNotifyPrefs" /></label>
             </div>
-            <div class="setting-row" style="padding: 11px 0">
-              <div class="grow"><b>产品更新</b><span>新功能与活动通知</span></div>
-              <label class="switch"><input v-model="notify.product" type="checkbox" /></label>
+            <div class="setting-row notify-row">
+              <div class="grow"><b>产品更新</b><span>记录是否关注新功能与活动</span></div>
+              <label class="switch"><input v-model="notify.product" type="checkbox" @change="saveNotifyPrefs" /></label>
             </div>
-            <div class="tiny faint mt-8">偏好保存在本机浏览器，刷新后仍有效（未接服务端推送）。</div>
-            <button class="btn btn-sm btn-outline btn-block mt-12" type="button" @click="saveNotifyPrefs">保存通知偏好</button>
+            <div class="tiny faint mt-8">偏好仅保存在本机浏览器，服务端未接入推送，不会真正发送提醒</div>
           </div>
         </div>
 
-        <div class="card card-pad" style="background: linear-gradient(160deg, #f7faff, #eef3ff); border-color: #dfe8fb">
-          <div class="row gap-8" style="margin-bottom: 6px">
-            <b style="font-size: 12.5px">资料完整度 {{ completeness }}%</b>
+        <div class="card card-pad promo-card">
+          <div class="row gap-8 promo-title">
+            <b>资料完整度（已填 {{ filledCount }}/11 项）</b>
           </div>
-          <div class="bar bar-green"><i :style="{ width: completeness + '%' }" /></div>
-          <p class="tiny muted mt-8" style="line-height: 1.6">
-            补充目标岗位、期望城市与简介后，匹配建议会更贴合。
+          <div class="bar bar-green"><i v-bind:style='{ width: completenessPct + "%" }' /></div>
+          <p class="tiny muted mt-8 promo-note">
+            <template v-if="missingLabels.length">待补：{{ missingLabels.join('、') }}</template>
+            <template v-else>资料已填写完整</template>
           </p>
           <button class="btn btn-sm btn-outline btn-block mt-12" type="button" @click="scrollTo('sec-intent')">
             去完善
@@ -419,3 +515,62 @@ onMounted(async () => {
     </div>
   </div>
 </template>
+
+<style scoped>
+.profile-page {
+  min-width: 0;
+}
+.profile-head-block {
+  margin-bottom: 16px;
+}
+.identity {
+  min-width: 200px;
+}
+.identity-name {
+  font-size: 18px;
+}
+.profile-cols {
+  align-items: start;
+}
+.main-col {
+  min-width: 0;
+}
+.card-body-tight {
+  padding-top: 4px;
+}
+.intent-grid {
+  margin-top: 8px;
+}
+.nav-body {
+  padding: 8px;
+}
+.notify-row {
+  padding: 11px 0;
+}
+.promo-card {
+  background: linear-gradient(160deg, #f7faff, #eef3ff);
+  border-color: #dfe8fb;
+}
+.promo-title {
+  margin-bottom: 6px;
+  font-size: 12.5px;
+}
+.promo-title b {
+  font-size: 12.5px;
+}
+.promo-note {
+  line-height: 1.6;
+}
+
+@media (max-width: 768px) {
+  .profile-page,
+  .profile-cols,
+  .main-col,
+  .identity {
+    min-width: 0;
+  }
+  .profile-head-block {
+    flex-wrap: wrap;
+  }
+}
+</style>
