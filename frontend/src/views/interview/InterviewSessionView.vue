@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
@@ -10,6 +10,7 @@ import {
   submitInterviewApi,
   type InterviewDetail,
 } from '@/api/interview'
+import { useBehaviorMonitor } from '@/composables/useBehaviorMonitor'
 import { useCamera } from '@/composables/useCamera'
 import { useSpeechInput } from '@/composables/useSpeechInput'
 import { questionSourceLabel, statusLabel } from '@/utils/interviewLabels'
@@ -25,6 +26,7 @@ const BEHAVIOR_RULES = [
 const route = useRoute()
 const router = useRouter()
 const loading = ref(false)
+const submitting = ref(false)
 const detail = ref<InterviewDetail | null>(null)
 const currentIdx = ref(0)
 const answer = ref('')
@@ -57,6 +59,18 @@ const { listening, supported: speechSupported, toggle: toggleSpeech, stop: stopS
 )
 
 const { cameraOn, cameraError, stream, startCamera, stopCamera } = useCamera()
+const {
+  modelStatus,
+  modelError,
+  lookDownRatio,
+  headShakeCount,
+  handRatio,
+  gestureChangeCount,
+  init: initBehavior,
+  start: startBehavior,
+  stop: stopBehavior,
+  resetStats,
+} = useBehaviorMonitor()
 const videoEl = ref<HTMLVideoElement | null>(null)
 
 async function bindVideoStream() {
@@ -68,6 +82,26 @@ async function bindVideoStream() {
 
 watch(stream, () => {
   void bindVideoStream()
+})
+
+watch(cameraOn, async (on) => {
+  if (!on) {
+    stopBehavior()
+    return
+  }
+  await nextTick()
+  await bindVideoStream()
+  if (!videoEl.value) return
+  await initBehavior()
+  await startBehavior(videoEl.value)
+})
+
+watch(currentIdx, () => {
+  resetStats()
+})
+
+onUnmounted(() => {
+  stopBehavior()
 })
 
 async function load() {
@@ -114,6 +148,7 @@ function unansweredCountAfterSave(): number {
 }
 
 async function submit() {
+  if (submitting.value) return
   stopSpeech()
   const total = detail.value?.questions.length || 0
   const unanswered = unansweredCountAfterSave()
@@ -132,11 +167,22 @@ async function submit() {
       return
     }
   }
-  await saveAnswer()
-  const { data } = await submitInterviewApi(Number(route.params.id))
-  detail.value = data.data
-  ElMessage.success('已提交，正在生成评分与扣分说明')
-  router.push(`/interview/${data.data.id}/report`)
+  submitting.value = true
+  ElMessage.info({
+    message: '已提交，正在生成评分，约需 10–40 秒，请勿离开页面',
+    duration: 6000,
+  })
+  try {
+    await saveAnswer()
+    const { data } = await submitInterviewApi(Number(route.params.id))
+    detail.value = data.data
+    ElMessage.success('已提交，正在生成评分与扣分说明')
+    router.push(`/interview/${data.data.id}/report`)
+  } catch {
+    ElMessage.error('提交失败，请重试')
+  } finally {
+    submitting.value = false
+  }
 }
 
 function switchQ(i: number) {
@@ -165,12 +211,13 @@ onMounted(load)
           v-if="detail?.status === 'ready' || detail?.status === 'paused'"
           type="primary"
           class="cp-btn-primary"
+          :disabled="submitting"
           @click="start"
         >
           开始/继续
         </el-button>
-        <el-button v-if="detail?.status === 'in_progress'" @click="pause">暂停</el-button>
-        <el-button @click="router.push(`/interview/${route.params.id}/report`)">报告</el-button>
+        <el-button v-if="detail?.status === 'in_progress'" :disabled="submitting" @click="pause">暂停</el-button>
+        <el-button :disabled="submitting" @click="router.push(`/interview/${route.params.id}/report`)">报告</el-button>
       </div>
     </div>
 
@@ -215,7 +262,7 @@ onMounted(load)
             <el-button
               :type="listening ? 'danger' : 'primary'"
               plain
-              :disabled="detail.status === 'submitted' || !speechSupported"
+              :disabled="submitting || detail.status === 'submitted' || !speechSupported"
               @click="toggleSpeech"
             >
               {{ listening ? '停止语音' : '语音输入' }}
@@ -229,17 +276,18 @@ onMounted(load)
             type="textarea"
             :rows="10"
             :placeholder="isIntroQuestion ? '可用语音或键盘作答：完整自我介绍…' : '请填写真实回答，也可使用语音输入'"
-            :disabled="detail.status === 'submitted'"
+            :disabled="submitting || detail.status === 'submitted'"
           />
           <div class="session-foot-actions">
-            <el-button :disabled="detail.status === 'submitted'" @click="saveAnswer">保存回答</el-button>
+            <el-button :disabled="submitting || detail.status === 'submitted'" @click="saveAnswer">保存回答</el-button>
             <el-button
               type="primary"
               class="cp-btn-primary"
-              :disabled="detail.status === 'submitted'"
+              :loading="submitting"
+              :disabled="submitting || detail.status === 'submitted'"
               @click="submit"
             >
-              提交面试并打分
+              {{ submitting ? '评分生成中…' : '提交面试并打分' }}
             </el-button>
           </div>
         </div>
@@ -270,6 +318,15 @@ onMounted(load)
               playsinline
               muted
             />
+            <div class="behavior-metrics mono tiny faint">
+              <template v-if="modelStatus === 'loading'">行为模型加载中…</template>
+              <template v-else-if="modelStatus === 'error'">{{ modelError || '行为模型不可用' }}</template>
+              <template v-else-if="modelStatus === 'ready'">
+                低头 {{ (lookDownRatio * 100).toFixed(0) }}% · 晃头 {{ headShakeCount }} 次 · 手势
+                {{ (handRatio * 100).toFixed(0) }}% · 手势变化 {{ gestureChangeCount }} 次
+              </template>
+              <template v-else>--</template>
+            </div>
             <button class="btn btn-sm btn-outline" type="button" @click="stopCamera">关闭摄像头</button>
           </div>
 
@@ -383,6 +440,12 @@ onMounted(load)
   flex-direction: column;
   gap: 10px;
   align-items: flex-start;
+  width: 100%;
+}
+.behavior-metrics {
+  width: 100%;
+  line-height: 1.5;
+  word-break: break-word;
 }
 .camera-video {
   width: 100%;
