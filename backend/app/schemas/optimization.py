@@ -9,6 +9,7 @@ from app.schemas.resume import ResumeStructuredContent
 class OptimizationCreateRequest(BaseModel):
     job_id: int
     match_id: int | None = None
+    focus: str | None = None
 
 
 class SectionSuggestion(BaseModel):
@@ -28,6 +29,7 @@ class OptimizationOut(BaseModel):
     match_id: int | None = None
     status: str
     method: str
+    focus: str | None = None
     original_content: ResumeStructuredContent
     suggestions: list[SectionSuggestion]
     optimized_content: ResumeStructuredContent

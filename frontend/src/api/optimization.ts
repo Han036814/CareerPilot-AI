@@ -18,6 +18,7 @@ export interface OptimizationOut {
   match_id?: number | null
   status: string
   method: string
+  focus?: string | null
   original_content: ResumeStructuredContent
   suggestions: SectionSuggestion[]
   optimized_content: ResumeStructuredContent
@@ -29,7 +30,7 @@ export interface OptimizationOut {
 
 export function createOptimizationApi(
   resumeId: number,
-  data: { job_id: number; match_id?: number | null },
+  data: { job_id: number; match_id?: number | null; focus?: string | null },
 ) {
   return request.post<ApiResponse<OptimizationOut>>(`/api/v1/resumes/${resumeId}/optimization`, data)
 }

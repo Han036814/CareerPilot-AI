@@ -8,6 +8,7 @@ import {
   applyOptimizationApi,
   createOptimizationApi,
   discardOptimizationApi,
+  listOptimizationsApi,
   updateOptimizationApi,
   type OptimizationOut,
   type SectionSuggestion,
@@ -32,6 +33,17 @@ const jobId = ref<number | undefined>(route.query.jobId ? Number(route.query.job
 const matchId = ref<number | undefined>(
   route.query.matchId ? Number(route.query.matchId) : undefined,
 )
+const focusCleared = ref(false)
+const focus = computed(() => {
+  if (focusCleared.value) return ''
+  if (route.query.focus) return String(route.query.focus)
+  return (current.value?.focus || '').trim()
+})
+const focusPreview = computed(() => {
+  const t = focus.value.trim()
+  if (!t) return ''
+  return t.length > 80 ? `${t.slice(0, 80)}…` : t
+})
 const current = ref<OptimizationOut | null>(null)
 const decisions = ref<Record<string, Decision>>({})
 const appliedOk = ref(false)
@@ -93,11 +105,31 @@ function candidateParts(sec: SectionSuggestion) {
 }
 
 function sectionLabel(section: string) {
+  if (section === 'focus') return '本次聚焦'
   if (section === 'skills') return '专业技能'
   if (section === 'self_evaluation') return '自我评价'
   if (section.startsWith('work_')) return '工作经历'
   if (section.startsWith('project_')) return '项目经历'
   return section
+}
+
+function cardTitle(sec: SectionSuggestion) {
+  if (sec.section !== 'focus') return sec.title
+  const fromFocus = focus.value.trim()
+  if (fromFocus) return fromFocus.length > 80 ? `${fromFocus.slice(0, 80)}…` : fromFocus
+  const m = (sec.suggestion || '').match(/^本次聚焦问题：(.+?)(?:。|$)/)
+  if (m?.[1]) {
+    const t = m[1].trim()
+    return t.length > 80 ? `${t.slice(0, 80)}…` : t
+  }
+  return sec.title !== '本次聚焦' ? sec.title : ''
+}
+
+function clearFocus() {
+  focusCleared.value = true
+  const next = { ...route.query } as Record<string, string | string[]>
+  delete next.focus
+  void router.replace({ path: route.path, query: next })
 }
 
 function decisionOf(section: string): Decision {
@@ -126,6 +158,7 @@ function applyCandidate(
 ): boolean {
   const key = sec.section
   const text = sec.candidate || ''
+  if (key === 'focus') return true
   if (key === 'skills') {
     const names = text
       .split(/[,，、;；\n]+/)
@@ -207,6 +240,7 @@ async function generate() {
     const { data } = await createOptimizationApi(resumeId.value, {
       job_id: jobId.value,
       match_id: matchId.value || null,
+      focus: focus.value.trim() || undefined,
     })
     current.value = data.data
     const next: Record<string, Decision> = {}
@@ -284,8 +318,27 @@ async function discard() {
   }
 }
 
+async function loadLatestOptimization() {
+  if (!resumeId.value) return
+  try {
+    const { data } = await listOptimizationsApi(resumeId.value)
+    const items = Array.isArray(data.data) ? data.data : []
+    const latest = items.find((x) => x.status !== 'discarded') || items[0]
+    if (!latest) return
+    current.value = latest
+    if (!jobId.value) jobId.value = latest.job_id
+    if (latest.match_id && !matchId.value) matchId.value = latest.match_id
+    const next: Record<string, Decision> = {}
+    for (const s of latest.suggestions) next[s.section] = 'pending'
+    decisions.value = next
+  } catch {
+    // 历史记录加载失败不阻断页面
+  }
+}
+
 onMounted(async () => {
   await Promise.all([loadOptions(), membership.ensure()])
+  await loadLatestOptimization()
 })
 </script>
 
@@ -317,6 +370,13 @@ onMounted(async () => {
         <b>内容真实性保护：</b>
         优化建议仅基于你已有经历重写表达。{{ current?.disclaimer || '涉及新增技能或项目的建议会单独标注，系统不会自动写入。' }}
       </div>
+    </div>
+
+    <div v-if="focusPreview" class="banner banner-info opt-banner">
+      <div class="grow">
+        <b>本次重点优化：</b>{{ focusPreview }}
+      </div>
+      <button class="btn btn-ghost btn-sm" type="button" @click="clearFocus">清除焦点</button>
     </div>
 
     <!-- a. 准备区 -->
@@ -434,7 +494,7 @@ onMounted(async () => {
           <div class="opt-card-head">
             <div class="grow">
               <span class="badge badge-blue">{{ sectionLabel(sec.section) }}</span>
-              <b class="opt-card-title">{{ sec.title }}</b>
+              <b v-if="cardTitle(sec)" class="opt-card-title">{{ cardTitle(sec) }}</b>
             </div>
             <span
               class="badge"

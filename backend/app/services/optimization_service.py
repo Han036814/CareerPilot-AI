@@ -49,7 +49,13 @@ class OptimizationService:
                 raise HTTPException(status_code=400, detail="match_id 与简历/岗位不匹配或无权访问")
 
         original = _loads_content(resume.structured_json)
-        suggestions, optimized = self._build_suggestions(original, job.required_skills, job.nice_to_have_skills, job.title)
+        suggestions, optimized = self._build_suggestions(
+            original,
+            job.required_skills,
+            job.nice_to_have_skills,
+            job.title,
+            focus=payload.focus,
+        )
         method = METHOD
         try:
             from app.core.config import settings
@@ -62,6 +68,7 @@ class OptimizationService:
         except Exception:  # noqa: BLE001
             method = METHOD
 
+        focus_saved = (payload.focus or "").strip()[:2000] or None
         row = ResumeOptimizationRecord(
             user_id=user.id,
             resume_id=resume_id,
@@ -72,6 +79,7 @@ class OptimizationService:
             suggestions_json=json.dumps([s.model_dump() for s in suggestions], ensure_ascii=False),
             optimized_content_json=optimized.model_dump_json(),
             method=method,
+            focus=focus_saved,
         )
         row = self.opts.add(row)
         return self._to_out(row)
@@ -334,16 +342,33 @@ class OptimizationService:
         self._assert_no_invented_skills(original, polished)
         return suggestions, polished
 
+    @staticmethod
+    def _section_matches_focus(section: str, focus_text: str) -> bool:
+        text = focus_text.lower()
+        if section == "self_evaluation":
+            keys = ("自我评价", "自我介绍", "总结", "评价", "表达")
+        elif section == "skills":
+            keys = ("技能", "专业技能", "技术栈", "能力")
+        elif section.startswith("work_"):
+            keys = ("工作", "经历", "职责", "成果", "量化", "工作经历")
+        elif section.startswith("project_"):
+            keys = ("项目", "项目经历", "技术")
+        else:
+            return False
+        return any(k.lower() in text or k in focus_text for k in keys)
+
     def _build_suggestions(
         self,
         original: ResumeStructuredContent,
         required: list[str],
         nice: list[str],
         job_title: str,
+        focus: str | None = None,
     ) -> tuple[list[SectionSuggestion], ResumeStructuredContent]:
         optimized = ResumeStructuredContent.model_validate(original.model_dump())
         suggestions: list[SectionSuggestion] = []
         mentions = collect_resume_skill_mentions(original)
+        focus_text = (focus or "").strip()
 
         # Skills section: reorder evidenced required skills first; NEVER add missing ones
         evidenced_required = []
@@ -462,6 +487,36 @@ class OptimizationService:
 
         # Apply candidate self_eval only if user later edits; keep optimized content = original facts
         # For skills we already reordered evidenced ones only.
+        if focus_text:
+            matched_titles: list[str] = []
+            for s in suggestions:
+                if self._section_matches_focus(s.section, focus_text):
+                    s.suggestion = f"【重点】针对你提出的问题：{focus_text}\n{s.suggestion}"
+                    s.rules_applied = list(dict.fromkeys([*(s.rules_applied or []), "user_focus"]))
+                    matched_titles.append(s.title)
+            if matched_titles:
+                focus_body = (
+                    f"本次聚焦问题：{focus_text}。"
+                    f"已在以下板块强化改写提示：{'、'.join(matched_titles)}。"
+                )
+            else:
+                focus_body = (
+                    f"本次聚焦问题：{focus_text}。"
+                    "该问题未明确对应某一板块，建议优先在工作/项目描述中补充可量化成果与岗位关键词，"
+                    "并核对自我评价是否覆盖匹配点。"
+                )
+            suggestions.insert(
+                0,
+                SectionSuggestion(
+                    section="focus",
+                    title="本次聚焦",
+                    original="",
+                    suggestion=focus_body,
+                    candidate="",
+                    rules_applied=["user_focus"],
+                    warnings=[],
+                ),
+            )
         return suggestions, optimized
 
     def _assert_no_invented_skills(
@@ -490,6 +545,7 @@ class OptimizationService:
             match_id=row.match_id,
             status=row.status,
             method=row.method,
+            focus=getattr(row, "focus", None),
             original_content=ResumeStructuredContent.model_validate_json(row.original_content_json),
             suggestions=suggestions,
             optimized_content=ResumeStructuredContent.model_validate_json(row.optimized_content_json),

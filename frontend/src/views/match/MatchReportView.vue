@@ -96,6 +96,23 @@ onMounted(load)
         <button class="btn btn-outline" type="button" @click="router.push('/match')">重新匹配</button>
         <button
           v-if="detail"
+          class="btn btn-outline"
+          type="button"
+          @click="
+            router.push({
+              path: '/skills/gap',
+              query: {
+                resumeId: detail.resume_id,
+                jobId: detail.job_id,
+                auto: '1',
+              },
+            })
+          "
+        >
+          查看技能差距
+        </button>
+        <button
+          v-if="detail"
           class="btn btn-primary"
           type="button"
           @click="

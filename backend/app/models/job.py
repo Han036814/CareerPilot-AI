@@ -110,6 +110,7 @@ class ResumeOptimizationRecord(Base):
     suggestions_json: Mapped[str] = mapped_column(Text, nullable=False)
     optimized_content_json: Mapped[str] = mapped_column(Text, nullable=False)
     method: Mapped[str] = mapped_column(String(64), nullable=False, default="rule-optimize-v1")
+    focus: Mapped[str | None] = mapped_column(String(2000), nullable=True)
     applied_version_number: Mapped[int | None] = mapped_column(Integer, nullable=True)
     is_deleted: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     created_at: Mapped[datetime] = mapped_column(

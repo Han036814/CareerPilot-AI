@@ -61,12 +61,19 @@ function onMediaChange(e: MediaQueryListEvent | MediaQueryList) {
 async function init() {
   loading.value = true
   initFailed.value = false
+  let shouldAuto = false
   try {
     const [r, j] = await Promise.all([listResumesApi(), listJobsApi({ page: 1, page_size: 50 })])
     resumes.value = r.data.data
     jobs.value = j.data.data.items
     resumeId.value = route.query.resumeId ? Number(route.query.resumeId) : resumes.value[0]?.id
     jobId.value = route.query.jobId ? Number(route.query.jobId) : jobs.value[0]?.id
+    shouldAuto = route.query.auto === '1' && !!resumeId.value && !!jobId.value
+    if (route.query.auto === '1') {
+      const next = { ...route.query } as Record<string, string | string[]>
+      delete next.auto
+      await router.replace({ path: route.path, query: next })
+    }
   } catch (err: unknown) {
     initFailed.value = true
     resumes.value = []
@@ -74,6 +81,9 @@ async function init() {
     ElMessage.error(errDetail(err, '简历/岗位加载失败'))
   } finally {
     loading.value = false
+  }
+  if (shouldAuto) {
+    await analyze()
   }
 }
 

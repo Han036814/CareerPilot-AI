@@ -125,6 +125,29 @@ function goEdit() {
   router.push(`/resumes/${selected.value}/edit`)
 }
 
+function goOptimizeIssue(item: string) {
+  if (!selected.value) {
+    ElMessage.warning('请先选择一份简历')
+    return
+  }
+  router.push({
+    path: '/optimize',
+    query: { resumeId: String(selected.value), focus: item },
+  })
+}
+
+function goOptimizeAll() {
+  if (!selected.value) {
+    ElMessage.warning('请先选择一份简历')
+    return
+  }
+  const query: Record<string, string> = { resumeId: String(selected.value) }
+  if (issues.value.length) {
+    query.focus = issues.value.join('\n')
+  }
+  router.push({ path: '/optimize', query })
+}
+
 async function load() {
   loading.value = true
   try {
@@ -179,11 +202,7 @@ onMounted(load)
         <button class="btn btn-outline" type="button" :disabled="analyzing || !selected" @click="tryAnalyze">
           {{ analyzing ? '分析中…' : '重新分析' }}
         </button>
-        <button
-          class="btn btn-primary"
-          type="button"
-          @click="router.push({ path: '/optimize', query: selected ? { resumeId: String(selected) } : {} })"
-        >
+        <button class="btn btn-primary" type="button" @click="goOptimizeAll">
           带着问题去优化 →
         </button>
       </div>
@@ -312,6 +331,7 @@ onMounted(load)
           <div v-for="(item, i) in issues" :key="'iss-' + i" class="list-row analysis-issue-row">
             <span class="mono faint analysis-idx">{{ String(i + 1).padStart(2, '0') }}</span>
             <div class="grow analysis-issue-text">{{ item }}</div>
+            <button class="btn btn-ghost btn-sm" type="button" @click="goOptimizeIssue(item)">去优化</button>
             <button class="btn btn-sm btn-outline" type="button" @click="goEdit">去编辑简历</button>
           </div>
         </div>
