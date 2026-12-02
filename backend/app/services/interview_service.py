@@ -172,7 +172,7 @@ class InterviewService:
         self.repo.save_question(q)
         return self.get(user, interview_id)
 
-    def submit(self, user: User, interview_id: int) -> InterviewDetail:
+    def submit(self, user: User, interview_id: int, behavior=None) -> InterviewDetail:
         row = self._owned(user, interview_id)
         if row.status == "submitted":
             return self.get(user, interview_id)
@@ -188,7 +188,7 @@ class InterviewService:
             }
             for q in qs
         ]
-        evaluation = self.evaluator.evaluate(payload)
+        evaluation = self.evaluator.evaluate(payload, behavior=behavior)
         row.evaluation_status = evaluation.get("evaluation_status", "rule_evaluated")
         row.evaluation_json = json.dumps(evaluation, ensure_ascii=False)
         self.repo.save(row)

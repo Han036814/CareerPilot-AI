@@ -92,6 +92,63 @@ const summaryText = computed(() => {
   return typeof s === 'string' ? s : ''
 })
 
+type BehaviorQMetric = {
+  index: number
+  look_down_ratio: number
+  head_shake_count: number
+  hand_ratio: number
+  gesture_change_count: number
+  frames: number
+}
+
+const behaviorReport = computed(() => {
+  const raw = evaluation.value?.behavior
+  if (!raw || typeof raw !== 'object') return null
+  return raw as { camera_on?: boolean; questions?: unknown }
+})
+
+const behaviorEnabled = computed(
+  () => !!behaviorReport.value && behaviorReport.value.camera_on === true,
+)
+
+const behaviorQuestions = computed<BehaviorQMetric[]>(() => {
+  const list = behaviorReport.value?.questions
+  if (!Array.isArray(list)) return []
+  return list
+    .filter((q): q is Record<string, unknown> => !!q && typeof q === 'object')
+    .map((q) => ({
+      index: Number(q.index || 0),
+      look_down_ratio: Number(q.look_down_ratio || 0),
+      head_shake_count: Number(q.head_shake_count || 0),
+      hand_ratio: Number(q.hand_ratio || 0),
+      gesture_change_count: Number(q.gesture_change_count || 0),
+      frames: Number(q.frames || 0),
+    }))
+})
+
+const behaviorDeductions = computed<Deduction[]>(() => {
+  const list = evaluation.value?.behavior_deductions
+  if (!Array.isArray(list)) return []
+  return list
+    .filter((d): d is Record<string, unknown> => !!d && typeof d === 'object')
+    .map((d) => ({
+      index: Number(d.index || 0),
+      category: String(d.category || 'behavior'),
+      reason: String(d.reason || ''),
+      points: Number(d.points || 0),
+    }))
+    .filter((d) => d.reason)
+})
+
+const behaviorNote = computed(() => {
+  const n = evaluation.value?.behavior_note
+  return typeof n === 'string' ? n : ''
+})
+
+function pct(ratio: number) {
+  return Math.round(ratio * 100)
+}
+
 function itemDeductions(it: Record<string, unknown>): Deduction[] {
   const deds = it.deductions
   if (!Array.isArray(deds)) return []
@@ -213,6 +270,30 @@ onMounted(load)
       </div>
     </div>
 
+    <div v-if="report" class="cp-card section-card">
+      <h3>线上面试行为</h3>
+      <template v-if="behaviorEnabled">
+        <div v-if="behaviorQuestions.length" class="behavior-q-list">
+          <div v-for="q in behaviorQuestions" :key="q.index" class="list-row">
+            <span class="badge">Q{{ q.index }}</span>
+            <span class="tiny">
+              低头 {{ pct(q.look_down_ratio) }}% · 晃头 {{ q.head_shake_count }} 次 · 手势
+              {{ pct(q.hand_ratio) }}% · 手势变化 {{ q.gesture_change_count }} 次
+            </span>
+          </div>
+        </div>
+        <p v-else class="faint tiny">摄像头已开启，但无逐题行为采样</p>
+        <div v-if="behaviorDeductions.length" class="behavior-ded-list">
+          <div v-for="(d, i) in behaviorDeductions" :key="'bd-' + i" class="ded-row">
+            <span class="ded-pts">-{{ d.points }}</span>
+            <p>{{ d.reason }}</p>
+          </div>
+        </div>
+        <p v-if="behaviorNote" class="tiny faint">{{ behaviorNote }}</p>
+      </template>
+      <p v-else class="faint">未开启摄像头，未进行行为评估</p>
+    </div>
+
     <div v-if="report" class="cp-card section-card report-items">
       <h3>分题评分</h3>
       <div v-if="items.length">
@@ -322,6 +403,12 @@ onMounted(load)
   margin: 6px 0 0;
   padding-left: 18px;
   font-size: 13px;
+}
+.behavior-q-list {
+  margin-bottom: 8px;
+}
+.behavior-ded-list {
+  margin-top: 8px;
 }
 
 @media (max-width: 768px) {

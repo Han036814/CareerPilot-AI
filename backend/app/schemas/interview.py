@@ -21,6 +21,24 @@ class AnswerSubmit(BaseModel):
     answer_text: str = Field(min_length=0, max_length=10000)
 
 
+class BehaviorQuestionMetric(BaseModel):
+    index: int
+    look_down_ratio: float = 0
+    head_shake_count: int = 0
+    hand_ratio: float = 0
+    gesture_change_count: int = 0
+    frames: int = 0
+
+
+class BehaviorReport(BaseModel):
+    camera_on: bool = False
+    questions: list[BehaviorQuestionMetric] = Field(default_factory=list)
+
+
+class InterviewSubmitRequest(BaseModel):
+    behavior: BehaviorReport | None = None
+
+
 class QuestionOut(BaseModel):
     id: int
     sort_order: int

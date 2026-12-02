@@ -90,7 +90,26 @@ export function answerInterviewApi(id: number, question_id: number, answer_text:
   })
 }
 
-export function submitInterviewApi(id: number) {
+export interface BehaviorQuestionMetric {
+  index: number
+  look_down_ratio: number
+  head_shake_count: number
+  hand_ratio: number
+  gesture_change_count: number
+  frames: number
+}
+
+export interface BehaviorReport {
+  camera_on: boolean
+  questions: BehaviorQuestionMetric[]
+}
+
+export function submitInterviewApi(id: number, behavior?: BehaviorReport) {
+  if (behavior) {
+    return request.post<ApiResponse<InterviewDetail>>(`/api/v1/interviews/${id}/submit`, {
+      behavior,
+    })
+  }
   return request.post<ApiResponse<InterviewDetail>>(`/api/v1/interviews/${id}/submit`)
 }
 

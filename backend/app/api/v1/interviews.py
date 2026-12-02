@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Body, Depends, Query
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
@@ -11,6 +11,7 @@ from app.schemas.interview import (
     InterviewDetail,
     InterviewListResponse,
     InterviewReport,
+    InterviewSubmitRequest,
 )
 from app.services.interview_service import InterviewService
 
@@ -78,10 +79,15 @@ def save_answer(
 @router.post("/{interview_id}/submit", response_model=ApiResponse[InterviewDetail])
 def submit_interview(
     interview_id: int,
+    payload: InterviewSubmitRequest | None = Body(default=None),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    return ApiResponse(data=InterviewService(db).submit(current_user, interview_id), message="面试已提交")
+    behavior = payload.behavior if payload else None
+    return ApiResponse(
+        data=InterviewService(db).submit(current_user, interview_id, behavior=behavior),
+        message="面试已提交",
+    )
 
 
 @router.get("/{interview_id}/report", response_model=ApiResponse[InterviewReport])

@@ -8,12 +8,15 @@ import {
   pauseInterviewApi,
   startInterviewApi,
   submitInterviewApi,
+  type BehaviorQuestionMetric,
   type InterviewDetail,
 } from '@/api/interview'
 import { useBehaviorMonitor } from '@/composables/useBehaviorMonitor'
 import { useCamera } from '@/composables/useCamera'
 import { useSpeechInput } from '@/composables/useSpeechInput'
 import { questionSourceLabel, statusLabel } from '@/utils/interviewLabels'
+
+type BehaviorMetric = Omit<BehaviorQuestionMetric, 'index'>
 
 const BEHAVIOR_RULES = [
   '视线稳定：不要长时间低头看稿，目光保持在镜头附近',
@@ -66,12 +69,53 @@ const {
   headShakeCount,
   handRatio,
   gestureChangeCount,
+  framesProcessed,
   init: initBehavior,
   start: startBehavior,
   stop: stopBehavior,
   resetStats,
 } = useBehaviorMonitor()
 const videoEl = ref<HTMLVideoElement | null>(null)
+const perQuestionBehavior: Record<number, BehaviorMetric> = {}
+
+function snapshotLiveMetric(): BehaviorMetric {
+  return {
+    look_down_ratio: lookDownRatio.value,
+    head_shake_count: headShakeCount.value,
+    hand_ratio: handRatio.value,
+    gesture_change_count: gestureChangeCount.value,
+    frames: framesProcessed.value,
+  }
+}
+
+function buildBehaviorPayload() {
+  const qs = detail.value?.questions || []
+  const cur = current.value
+  if (cur && framesProcessed.value > 0) {
+    perQuestionBehavior[cur.id] = snapshotLiveMetric()
+  }
+  const questions: BehaviorQuestionMetric[] = qs.map((q) => {
+    const m = perQuestionBehavior[q.id]
+    return {
+      index: q.sort_order,
+      look_down_ratio: m?.look_down_ratio ?? 0,
+      head_shake_count: m?.head_shake_count ?? 0,
+      hand_ratio: m?.hand_ratio ?? 0,
+      gesture_change_count: m?.gesture_change_count ?? 0,
+      frames: m?.frames ?? 0,
+    }
+  })
+  const hasMetrics = questions.some(
+    (q) =>
+      q.frames > 0 ||
+      q.head_shake_count > 0 ||
+      q.gesture_change_count > 0 ||
+      q.look_down_ratio > 0 ||
+      q.hand_ratio > 0,
+  )
+  if (!cameraOn.value && !hasMetrics) return undefined
+  return { camera_on: cameraOn.value, questions }
+}
 
 async function bindVideoStream() {
   await nextTick()
@@ -94,10 +138,6 @@ watch(cameraOn, async (on) => {
   if (!videoEl.value) return
   await initBehavior()
   await startBehavior(videoEl.value)
-})
-
-watch(currentIdx, () => {
-  resetStats()
 })
 
 onUnmounted(() => {
@@ -174,7 +214,8 @@ async function submit() {
   })
   try {
     await saveAnswer()
-    const { data } = await submitInterviewApi(Number(route.params.id))
+    const behavior = buildBehaviorPayload()
+    const { data } = await submitInterviewApi(Number(route.params.id), behavior)
     detail.value = data.data
     ElMessage.success('已提交，正在生成评分与扣分说明')
     router.push(`/interview/${data.data.id}/report`)
@@ -191,7 +232,16 @@ function switchQ(i: number) {
   answer.value = detail.value?.questions[i]?.answer_text || ''
 }
 
-watch(currentIdx, () => stopSpeech())
+watch(currentIdx, (_newIdx, oldIdx) => {
+  stopSpeech()
+  if (typeof oldIdx === 'number' && oldIdx >= 0 && detail.value) {
+    const oldQ = detail.value.questions[oldIdx]
+    if (oldQ && framesProcessed.value > 30) {
+      perQuestionBehavior[oldQ.id] = snapshotLiveMetric()
+    }
+  }
+  resetStats()
+})
 
 onMounted(load)
 </script>

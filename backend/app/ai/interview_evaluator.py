@@ -8,12 +8,48 @@ from typing import Any
 
 from app.ai.json_utils import as_str_list, extract_json_object
 from app.ai.provider import get_llm_provider
-from app.ai.rule_engines import DISCLAIMER, rule_interview_evaluation
+from app.ai.rule_engines import DISCLAIMER, apply_behavior_to_evaluation, rule_interview_evaluation
 from app.core.config import settings
 
 logger = logging.getLogger(__name__)
 
 LLM_DISCLAIMER = "本评价由阿里云百炼大模型生成，仅供练习参考，不代表真实面试官结论。"
+
+
+def _serialize_behavior(behavior: Any) -> dict[str, Any] | None:
+    if behavior is None:
+        return None
+    if hasattr(behavior, "model_dump"):
+        return behavior.model_dump()
+    if isinstance(behavior, dict):
+        return behavior
+    return None
+
+
+def _behavior_prompt_block(behavior: Any) -> str:
+    data = _serialize_behavior(behavior)
+    lines = ["线上面试行为监测数据（浏览器端 MediaPipe 检测）："]
+    if not data:
+        lines.append("摄像头开启：否")
+        lines.append("无行为监测数据。请勿编造行为描述；可不扣行为分。")
+    else:
+        lines.append(f"摄像头开启：{'是' if data.get('camera_on') else '否'}")
+        for q in data.get("questions") or []:
+            if not isinstance(q, dict):
+                continue
+            idx = q.get("index")
+            ld = float(q.get("look_down_ratio") or 0) * 100
+            hs = int(q.get("head_shake_count") or 0)
+            hr = float(q.get("hand_ratio") or 0) * 100
+            gc = int(q.get("gesture_change_count") or 0)
+            lines.append(
+                f"第{idx}题：低头占比 {ld:.0f}%、晃头 {hs} 次、手势占比 {hr:.0f}%、手势变化 {gc} 次。"
+            )
+        lines.append(
+            '请结合行为数据在 deductions 中给出行为扣分（category 用 "behavior"），'
+            "但禁止编造数据之外的行为描述。"
+        )
+    return "\n".join(lines)
 
 
 class InterviewEvaluator:
@@ -31,16 +67,16 @@ class InterviewEvaluator:
     def evaluation_status_when_unconfigured(self) -> str:
         return "rule_pending"
 
-    def evaluate(self, questions: list[dict[str, Any]] | None = None) -> dict:
+    def evaluate(self, questions: list[dict[str, Any]] | None = None, behavior: Any = None) -> dict:
         qs = questions or []
         if self.provider.is_configured():
             try:
-                return self._evaluate_llm(qs)
+                return self._evaluate_llm(qs, behavior=behavior)
             except Exception as exc:  # noqa: BLE001
                 logger.warning("LLM interview evaluation failed: %s", exc)
                 if not settings.llm_fallback_to_rules:
                     raise
-        return rule_interview_evaluation(questions=qs)
+        return rule_interview_evaluation(questions=qs, behavior=behavior)
 
     def status(self) -> dict:
         configured = self.provider.is_configured()
@@ -55,7 +91,7 @@ class InterviewEvaluator:
             "llm_model": settings.llm_model or None,
         }
 
-    def _evaluate_llm(self, questions: list[dict[str, Any]]) -> dict:
+    def _evaluate_llm(self, questions: list[dict[str, Any]], behavior: Any = None) -> dict:
         compact = []
         for i, q in enumerate(questions, start=1):
             compact.append(
@@ -87,6 +123,8 @@ suggestions(字符串数组，最多6条)。
 
 问答数据：
 {json.dumps(compact, ensure_ascii=False)}
+
+{_behavior_prompt_block(behavior)}
 """
         result = self.provider.chat(
             messages=[
@@ -163,7 +201,7 @@ suggestions(字符串数组，最多6条)。
                             "points": d["points"],
                         }
                     )
-        return {
+        evaluation = {
             "overall_score": overall,
             "level": str(parsed.get("level") or "一般"),
             "answered_count": int(parsed.get("answered_count") or sum(1 for q in questions if (q.get("answer_text") or "").strip())),
@@ -179,3 +217,4 @@ suggestions(字符串数组，最多6条)。
             "evaluation_status": "llm_evaluated",
             "token_usage": result.get("token_usage") or 0,
         }
+        return apply_behavior_to_evaluation(evaluation, behavior, apply_rule_deductions=False)

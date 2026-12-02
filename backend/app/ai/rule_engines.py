@@ -226,9 +226,144 @@ def _score_answer(ans: str, cat: str) -> tuple[float, str, list[dict[str, Any]]]
     return score, comment, deductions
 
 
+def _serialize_behavior(behavior: Any) -> dict[str, Any] | None:
+    if behavior is None:
+        return None
+    if hasattr(behavior, "model_dump"):
+        return behavior.model_dump()
+    if isinstance(behavior, dict):
+        return behavior
+    return None
+
+
+def apply_behavior_to_evaluation(result: dict[str, Any], behavior: Any, *, apply_rule_deductions: bool) -> dict[str, Any]:
+    """Attach behavior fields; optionally apply deterministic behavior deductions (rule path)."""
+    data = _serialize_behavior(behavior)
+    camera_off_note = "未开启摄像头，无法评估线上面试表现"
+
+    if not data or not data.get("camera_on"):
+        result["behavior"] = data
+        result["behavior_note"] = camera_off_note
+        result["behavior_deductions"] = []
+        return result
+
+    if not apply_rule_deductions:
+        result["behavior"] = data
+        result["behavior_note"] = "已结合线上面试行为监测数据评价"
+        result["behavior_deductions"] = [
+            d
+            for d in (result.get("deductions") or [])
+            if isinstance(d, dict) and str(d.get("category") or "") == "behavior"
+        ]
+        return result
+
+    questions = data.get("questions") or []
+    n = len(questions)
+    behavior_deds: list[dict[str, Any]] = []
+
+    if n > 0:
+        avg_look = sum(float(q.get("look_down_ratio") or 0) for q in questions) / n
+        avg_hand = sum(float(q.get("hand_ratio") or 0) for q in questions) / n
+        total_shake = sum(int(q.get("head_shake_count") or 0) for q in questions)
+        total_frames = sum(int(q.get("frames") or 0) for q in questions)
+        total_gesture = sum(int(q.get("gesture_change_count") or 0) for q in questions)
+
+        if avg_look > 0.50:
+            pct = int(round(avg_look * 100))
+            behavior_deds.append(
+                {
+                    "index": 0,
+                    "category": "behavior",
+                    "reason": f"低头看稿占比 {pct}%，疑似照读",
+                    "points": 8.0,
+                }
+            )
+        elif avg_look > 0.30:
+            pct = int(round(avg_look * 100))
+            behavior_deds.append(
+                {
+                    "index": 0,
+                    "category": "behavior",
+                    "reason": f"低头看稿占比 {pct}%，建议抬头面向镜头",
+                    "points": 5.0,
+                }
+            )
+
+        minutes = (total_frames * 0.1) / 60.0
+        shake_per_min = (total_shake / minutes) if minutes > 0 else 0.0
+        if shake_per_min > 15:
+            behavior_deds.append(
+                {
+                    "index": 0,
+                    "category": "behavior",
+                    "reason": f"晃头频率约 {shake_per_min:.1f} 次/分，超过 15 次/分",
+                    "points": 5.0,
+                }
+            )
+
+        if avg_hand < 0.20:
+            pct = int(round(avg_hand * 100))
+            behavior_deds.append(
+                {
+                    "index": 0,
+                    "category": "behavior",
+                    "reason": f"手势占比 {pct}%，肢体表达偏少",
+                    "points": 5.0,
+                }
+            )
+
+        if total_gesture < 3:
+            behavior_deds.append(
+                {
+                    "index": 0,
+                    "category": "behavior",
+                    "reason": f"手势变化仅 {total_gesture} 次，表达略显机械",
+                    "points": 3.0,
+                }
+            )
+
+    # Keep each triggered deduction row; only the applied score delta is capped at 15
+    raw_sum = round(sum(float(d["points"]) for d in behavior_deds), 1)
+    applied_pts = min(raw_sum, 15.0)
+
+    try:
+        overall = float(result.get("overall_score") or 0)
+    except (TypeError, ValueError):
+        overall = 0.0
+    new_overall = max(0.0, round(overall - applied_pts, 1))
+    result["overall_score"] = new_overall
+
+    if new_overall >= 80:
+        result["level"] = "良好"
+    elif new_overall >= 60:
+        result["level"] = "一般"
+    elif new_overall >= 40:
+        result["level"] = "需改进"
+    else:
+        result["level"] = "待加强"
+
+    all_deds = list(result.get("deductions") or [])
+    all_deds.extend(behavior_deds)
+    result["deductions"] = all_deds
+    result["behavior_deductions"] = behavior_deds
+    result["behavior"] = data
+    pts_label = int(applied_pts) if applied_pts == int(applied_pts) else applied_pts
+    result["behavior_note"] = (
+        f"行为表现扣分 {pts_label} 分"
+        if applied_pts > 0
+        else "行为监测已计入，未触发行为扣分"
+    )
+    if applied_pts > 0:
+        summary = str(result.get("summary") or "")
+        result["summary"] = (summary + f" 行为表现扣分 {pts_label} 分。").strip()
+
+    return result
+
+
 def rule_interview_evaluation(
     *,
     questions: list[dict[str, Any]],
+    behavior: Any = None,
 ) -> dict[str, Any]:
     """questions: [{question_text, answer_text, category?}]"""
     scored: list[dict[str, Any]] = []
@@ -275,7 +410,7 @@ def rule_interview_evaluation(
             "自我介绍可控制在 1.5–3 分钟：先背景，再 1–2 个亮点，最后落到岗位匹配。",
         )
 
-    return {
+    result: dict[str, Any] = {
         "overall_score": overall,
         "level": level,
         "answered_count": answered,
@@ -293,3 +428,4 @@ def rule_interview_evaluation(
         "source": "rule_generated",
         "evaluation_status": "rule_evaluated",
     }
+    return apply_behavior_to_evaluation(result, behavior, apply_rule_deductions=True)
