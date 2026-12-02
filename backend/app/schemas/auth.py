@@ -54,11 +54,26 @@ class LoginRequest(BaseModel):
 
 class EmailCodeSendRequest(BaseModel):
     email: EmailStr
+    purpose: str = "login"
 
 
 class EmailCodeLoginRequest(BaseModel):
     email: EmailStr
     code: str = Field(min_length=6, max_length=6)
+
+    @field_validator("code")
+    @classmethod
+    def code_must_be_digits(cls, v: str) -> str:
+        code = (v or "").strip()
+        if not re.fullmatch(r"\d{6}", code):
+            raise ValueError("请输入 6 位数字验证码")
+        return code
+
+
+class PasswordResetRequest(BaseModel):
+    email: EmailStr
+    code: str = Field(min_length=6, max_length=6)
+    new_password: str = Field(min_length=8, max_length=72)
 
     @field_validator("code")
     @classmethod
@@ -81,6 +96,7 @@ class PhoneLoginRequest(BaseModel):
 
 class SmsCodeSendRequest(BaseModel):
     phone: str
+    purpose: str = "login"
 
     @field_validator("phone")
     @classmethod
@@ -91,6 +107,25 @@ class SmsCodeSendRequest(BaseModel):
 class SmsCodeLoginRequest(BaseModel):
     phone: str
     code: str = Field(min_length=6, max_length=6)
+
+    @field_validator("phone")
+    @classmethod
+    def phone_must_be_cn_mobile(cls, v: str) -> str:
+        return _validate_cn_phone(v)
+
+    @field_validator("code")
+    @classmethod
+    def code_must_be_digits(cls, v: str) -> str:
+        code = (v or "").strip()
+        if not re.fullmatch(r"\d{6}", code):
+            raise ValueError("请输入 6 位数字验证码")
+        return code
+
+
+class PhonePasswordResetRequest(BaseModel):
+    phone: str
+    code: str = Field(min_length=6, max_length=6)
+    new_password: str = Field(min_length=8, max_length=72)
 
     @field_validator("phone")
     @classmethod

@@ -13,7 +13,9 @@ from app.schemas.auth import (
     EmailCodeLoginRequest,
     EmailCodeSendRequest,
     LoginRequest,
+    PasswordResetRequest,
     PhoneLoginRequest,
+    PhonePasswordResetRequest,
     RegisterRequest,
     SmsCodeLoginRequest,
     SmsCodeSendRequest,
@@ -72,6 +74,24 @@ def send_email_code(payload: EmailCodeSendRequest, db: Session = Depends(get_db)
 def login_email_code(payload: EmailCodeLoginRequest, db: Session = Depends(get_db)):
     data = AuthService(db).login_by_email_code(payload)
     return ApiResponse(data=data, message="登录成功")
+
+
+@router.post("/password/reset", response_model=ApiResponse[MessageResponse])
+def reset_password(payload: PasswordResetRequest, db: Session = Depends(get_db)):
+    AuthService(db).reset_password(payload)
+    return ApiResponse(
+        data=MessageResponse(message="密码重置成功"),
+        message="密码重置成功",
+    )
+
+
+@router.post("/password/reset/phone", response_model=ApiResponse[MessageResponse])
+def reset_password_by_phone(payload: PhonePasswordResetRequest, db: Session = Depends(get_db)):
+    AuthService(db).reset_password_by_phone(payload)
+    return ApiResponse(
+        data=MessageResponse(message="密码重置成功"),
+        message="密码重置成功",
+    )
 
 
 @router.post("/sms-code/send", response_model=ApiResponse[MessageResponse])

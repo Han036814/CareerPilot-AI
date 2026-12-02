@@ -19,7 +19,9 @@ from app.schemas.auth import (
     EmailCodeLoginRequest,
     EmailCodeSendRequest,
     LoginRequest,
+    PasswordResetRequest,
     PhoneLoginRequest,
+    PhonePasswordResetRequest,
     RegisterRequest,
     SmsCodeLoginRequest,
     SmsCodeSendRequest,
@@ -142,6 +144,12 @@ class AuthService:
         return self._token_response(user)
 
     def send_email_code(self, payload: EmailCodeSendRequest) -> None:
+        purpose = (payload.purpose or "login").strip().lower()
+        if purpose not in {"login", "reset"}:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="验证码用途无效",
+            )
         email = str(payload.email).strip().lower()
         if not self._is_qq_email(email):
             raise HTTPException(
@@ -175,7 +183,7 @@ class AuthService:
         row = EmailVerificationCode(
             email=email,
             code=code,
-            purpose="login",
+            purpose=purpose,
             expires_at=now + timedelta(minutes=5),
             used=0,
             created_at=now,
@@ -185,11 +193,16 @@ class AuthService:
         self.db.refresh(row)
 
         if not settings.email_code_configured:
-            logger.info("[DEV] %s 登录验证码：%s（5 分钟内有效）", email, code)
+            logger.info(
+                "[DEV] %s %s验证码：%s（5 分钟内有效）",
+                email,
+                "密码重置" if purpose == "reset" else "登录",
+                code,
+            )
             return
 
         try:
-            self._send_login_code_mail(email, code)
+            self._send_login_code_mail(email, code, purpose=purpose)
         except HTTPException:
             self.db.delete(row)
             self.db.commit()
@@ -202,6 +215,46 @@ class AuthService:
                 status_code=status.HTTP_502_BAD_GATEWAY,
                 detail="验证码邮件发送失败，请稍后重试",
             ) from exc
+
+    def reset_password(self, payload: PasswordResetRequest) -> None:
+        email = str(payload.email).strip().lower()
+        user = self.repo.get_by_email(email)
+        if user is None:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="该邮箱尚未注册，请先注册",
+            )
+        if not any(c.isalpha() for c in payload.new_password) or not any(
+            c.isdigit() for c in payload.new_password
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="密码需同时包含字母和数字",
+            )
+
+        now = datetime.now(timezone.utc)
+        row = (
+            self.db.query(EmailVerificationCode)
+            .filter(
+                EmailVerificationCode.email == email,
+                EmailVerificationCode.used == 0,
+                EmailVerificationCode.expires_at > now,
+                EmailVerificationCode.purpose == "reset",
+            )
+            .order_by(EmailVerificationCode.created_at.desc())
+            .first()
+        )
+        if row is None or row.code != payload.code.strip():
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="验证码错误或已过期",
+            )
+
+        row.used = 1
+        user.password_hash = hash_password(payload.new_password)
+        self.db.add(row)
+        self.db.add(user)
+        self.db.commit()
 
     def login_by_email_code(self, payload: EmailCodeLoginRequest) -> TokenResponse:
         email = str(payload.email).strip().lower()
@@ -240,6 +293,12 @@ class AuthService:
         return self._token_response(user)
 
     def send_sms_code(self, payload: SmsCodeSendRequest) -> None:
+        purpose = (payload.purpose or "login").strip().lower()
+        if purpose not in {"login", "reset"}:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="验证码用途无效",
+            )
         phone = payload.phone.strip()
         user = self.repo.get_by_phone(phone)
         if user is None:
@@ -269,12 +328,17 @@ class AuthService:
         if settings.aliyun_sms_configured:
             send_verify_sms(phone, code)
         else:
-            logger.info("[DEV] 手机号 %s 登录验证码：%s（5 分钟内有效）", phone, code)
+            logger.info(
+                "[DEV] 手机号 %s %s验证码：%s（5 分钟内有效）",
+                phone,
+                "密码重置" if purpose == "reset" else "登录",
+                code,
+            )
 
         row = SmsVerificationCode(
             phone=phone,
             code=code,
-            purpose="login",
+            purpose=purpose,
             expires_at=now + timedelta(minutes=5),
             used=0,
             created_at=now,
@@ -282,6 +346,46 @@ class AuthService:
         self.db.add(row)
         self.db.commit()
         self.db.refresh(row)
+
+    def reset_password_by_phone(self, payload: PhonePasswordResetRequest) -> None:
+        phone = payload.phone.strip()
+        user = self.repo.get_by_phone(phone)
+        if user is None:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="该手机号尚未注册，请先注册",
+            )
+        if not any(c.isalpha() for c in payload.new_password) or not any(
+            c.isdigit() for c in payload.new_password
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="密码需同时包含字母和数字",
+            )
+
+        now = datetime.now(timezone.utc)
+        row = (
+            self.db.query(SmsVerificationCode)
+            .filter(
+                SmsVerificationCode.phone == phone,
+                SmsVerificationCode.used == 0,
+                SmsVerificationCode.expires_at > now,
+                SmsVerificationCode.purpose == "reset",
+            )
+            .order_by(SmsVerificationCode.created_at.desc())
+            .first()
+        )
+        if row is None or row.code != payload.code.strip():
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="验证码错误或已过期",
+            )
+
+        row.used = 1
+        user.password_hash = hash_password(payload.new_password)
+        self.db.add(row)
+        self.db.add(user)
+        self.db.commit()
 
     def login_by_sms_code(self, payload: SmsCodeLoginRequest) -> TokenResponse:
         phone = payload.phone.strip()
@@ -320,13 +424,16 @@ class AuthService:
         return self._token_response(user)
 
     @staticmethod
-    def _send_login_code_mail(to_email: str, code: str) -> None:
+    def _send_login_code_mail(to_email: str, code: str, *, purpose: str = "login") -> None:
+        is_reset = purpose == "reset"
+        subject = "CareerPilot AI 密码重置验证码" if is_reset else "CareerPilot AI 登录验证码"
+        action = "密码重置" if is_reset else "登录"
         msg = MIMEText(
-            f"验证码 {code}，5 分钟内有效，请勿泄露给他人。",
+            f"您的{action}验证码为 {code}，5 分钟内有效，请勿泄露给他人。",
             "plain",
             "utf-8",
         )
-        msg["Subject"] = "CareerPilot AI 登录验证码"
+        msg["Subject"] = subject
         msg["From"] = f"{settings.email_from_name} <{settings.smtp_user}>"
         msg["To"] = to_email
 

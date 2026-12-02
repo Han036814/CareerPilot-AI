@@ -14,12 +14,15 @@ const route = useRoute()
 
 const loading = ref(false)
 const showPwd = ref(false)
+const showResetPwd = ref(false)
 const emailErr = ref('')
 const pwErr = ref('')
+const pw2Err = ref('')
 const phoneErr = ref('')
 const codeErr = ref('')
 const outerTab = ref<OuterTab>('qq')
 const authMethod = ref<AuthMethod>('password')
+const showResetForm = ref(false)
 const codeSending = ref(false)
 const codeCountdown = ref(0)
 let codeTimer: number | undefined
@@ -97,6 +100,7 @@ async function runTypewriter() {
 const form = reactive({
   email: '',
   password: '',
+  password2: '',
   phone: '',
   code: '',
   remember: true,
@@ -114,10 +118,20 @@ const codeBtnLabel = computed(() =>
 const registerLink = computed(() =>
   portal.value === 'admin' ? { path: '/register', query: { portal: 'admin' } } : { path: '/register' },
 )
+const cardTitle = computed(() => (showResetForm.value ? '重置密码' : '欢迎回来'))
+const cardSub = computed(() => {
+  if (showResetForm.value) {
+    return isPhoneTab.value
+      ? '通过手机号短信验证码设置新密码。'
+      : '通过 QQ 邮箱验证码设置新密码。'
+  }
+  return portal.value === 'admin' ? '使用管理员账号与密码登录后台。' : '选择 QQ 邮箱或手机号登录。'
+})
 
 function clearFieldErrors() {
   emailErr.value = ''
   pwErr.value = ''
+  pw2Err.value = ''
   phoneErr.value = ''
   codeErr.value = ''
 }
@@ -125,6 +139,7 @@ function clearFieldErrors() {
 function resetFormFields() {
   form.email = ''
   form.password = ''
+  form.password2 = ''
   form.phone = ''
   form.code = ''
 }
@@ -134,6 +149,31 @@ function switchPortalMode(_next?: Portal) {
   resetFormFields()
   outerTab.value = 'qq'
   authMethod.value = 'password'
+  showResetForm.value = false
+}
+
+function openResetForm() {
+  clearFieldErrors()
+  form.password = ''
+  form.password2 = ''
+  form.code = ''
+  showResetForm.value = true
+}
+
+function backToLoginForm() {
+  clearFieldErrors()
+  form.password = ''
+  form.password2 = ''
+  form.code = ''
+  showResetForm.value = false
+}
+
+function clearCodeCountdown() {
+  codeCountdown.value = 0
+  if (codeTimer) {
+    window.clearInterval(codeTimer)
+    codeTimer = undefined
+  }
 }
 
 function setOuterTab(next: OuterTab) {
@@ -141,8 +181,10 @@ function setOuterTab(next: OuterTab) {
   clearFieldErrors()
   form.code = ''
   form.password = ''
+  form.password2 = ''
   if (next === 'qq') form.phone = ''
   else form.email = ''
+  if (showResetForm.value) clearCodeCountdown()
   outerTab.value = next
   authMethod.value = 'password'
 }
@@ -207,7 +249,10 @@ async function onSendCode() {
     }
     codeSending.value = true
     try {
-      await auth.sendSmsCode({ phone })
+      await auth.sendSmsCode({
+        phone,
+        purpose: showResetForm.value ? 'reset' : 'login',
+      })
       ElMessage.success('验证码已发送，5 分钟内有效')
       startCodeCountdown()
     } catch (err: unknown) {
@@ -225,7 +270,10 @@ async function onSendCode() {
   }
   codeSending.value = true
   try {
-    await auth.sendEmailCode({ email })
+    await auth.sendEmailCode({
+      email,
+      purpose: showResetForm.value ? 'reset' : 'login',
+    })
     ElMessage.success('验证码已发送，5 分钟内有效')
     startCodeCountdown()
   } catch (err: unknown) {
@@ -274,7 +322,61 @@ function resolveRedirect(defaultPath: string) {
   return redirect
 }
 
+function validateReset() {
+  clearFieldErrors()
+  if (isPhoneTab.value) {
+    if (!isPhone(form.phone)) phoneErr.value = '请输入 11 位大陆手机号'
+  } else {
+    const email = form.email.trim()
+    const emailOk = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
+    if (!emailOk) emailErr.value = '请输入有效的邮箱地址'
+    else if (!isQqEmail(email)) emailErr.value = '仅支持 @qq.com 或 @foxmail.com'
+  }
+  if (!/^\d{6}$/.test(form.code.trim())) codeErr.value = '请输入 6 位数字验证码'
+  if (form.password.length < 8 || !/[a-zA-Z]/.test(form.password) || !/\d/.test(form.password)) {
+    pwErr.value = '密码至少 8 位，且包含字母与数字'
+  }
+  if (form.password2 !== form.password) pw2Err.value = '两次输入的密码不一致'
+  return (
+    !emailErr.value &&
+    !phoneErr.value &&
+    !codeErr.value &&
+    !pwErr.value &&
+    !pw2Err.value
+  )
+}
+
 async function onSubmit() {
+  if (showResetForm.value) {
+    if (!validateReset()) return
+    loading.value = true
+    try {
+      if (isPhoneTab.value) {
+        await auth.resetPasswordByPhone({
+          phone: form.phone.trim(),
+          code: form.code.trim(),
+          new_password: form.password,
+        })
+      } else {
+        await auth.resetPassword({
+          email: form.email.trim(),
+          code: form.code.trim(),
+          new_password: form.password,
+        })
+      }
+      ElMessage.success('密码重置成功，请重新登录')
+      backToLoginForm()
+      form.password = ''
+      authMethod.value = 'password'
+    } catch (err: unknown) {
+      const detail = (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail
+      ElMessage.error(typeof detail === 'string' ? detail : '密码重置失败，请稍后重试')
+    } finally {
+      loading.value = false
+    }
+    return
+  }
+
   if (!validate()) return
   loading.value = true
   try {
@@ -324,15 +426,13 @@ async function onSubmit() {
 }
 
 function onForgot() {
-  ElMessageBox.alert(
-    isPhoneTab.value
-      ? '请使用注册时填写的手机号登录。若忘记密码，可联系管理员重置。'
-      : portal.value === 'user'
-        ? '请使用已在本平台注册的 QQ 邮箱账号。若忘记密码，可重新注册或联系管理员重置。'
-        : '请联系管理员重置密码，或使用已注册邮箱重新注册。',
-    '忘记密码',
-    { confirmButtonText: '知道了' },
-  )
+  if (portal.value === 'admin') {
+    ElMessageBox.alert('请联系管理员重置密码，或使用已注册邮箱重新注册。', '忘记密码', {
+      confirmButtonText: '知道了',
+    })
+    return
+  }
+  openResetForm()
 }
 
 watch(
@@ -446,173 +546,317 @@ onUnmounted(() => {
           <span>{{ clockText }}</span>
         </div>
 
-        <h2>欢迎回来</h2>
-        <p class="sub">
-          {{ portal === 'admin' ? '使用管理员账号与密码登录后台。' : '选择 QQ 邮箱或手机号登录。' }}
-        </p>
+        <h2>{{ cardTitle }}</h2>
+        <p class="sub">{{ cardSub }}</p>
 
-        <div v-if="portal === 'user'" class="login-mode-tabs" role="tablist">
-          <button
-            type="button"
-            class="mode-tab"
-            :class="{ active: outerTab === 'qq' }"
-            @click="setOuterTab('qq')"
-          >
-            QQ 邮箱
-          </button>
-          <button
-            type="button"
-            class="mode-tab"
-            :class="{ active: outerTab === 'phone' }"
-            @click="setOuterTab('phone')"
-          >
-            手机号
-          </button>
-        </div>
-
-        <div v-if="!isPhoneTab" class="field" :class="{ 'is-error': emailErr }">
-          <label for="email">{{ emailLabel }}</label>
-          <div class="input-icon">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-              <rect x="3" y="5.5" width="18" height="13" rx="2" />
-              <path d="M3.6 7l8.4 6 8.4-6" />
-            </svg>
-            <input
-              id="email"
-              v-model="form.email"
-              class="input"
-              :type="portal === 'admin' ? 'text' : 'email'"
-              :placeholder="emailPlaceholder"
-              autocomplete="username"
-            />
+        <template v-if="showResetForm">
+          <div class="login-mode-tabs" role="tablist">
+            <button
+              type="button"
+              class="mode-tab"
+              :class="{ active: outerTab === 'qq' }"
+              @click="setOuterTab('qq')"
+            >
+              QQ 邮箱
+            </button>
+            <button
+              type="button"
+              class="mode-tab"
+              :class="{ active: outerTab === 'phone' }"
+              @click="setOuterTab('phone')"
+            >
+              手机号
+            </button>
           </div>
-          <div v-if="emailErr" class="error-text">{{ emailErr }}</div>
-        </div>
 
-        <div v-if="isPhoneTab" class="field" :class="{ 'is-error': phoneErr }">
-          <label for="phone">手机号</label>
-          <div class="input-icon">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-              <rect x="7" y="2.5" width="10" height="19" rx="2" />
-              <path d="M11 18.5h2" />
-            </svg>
-            <input
-              id="phone"
-              v-model="form.phone"
-              class="input"
-              type="tel"
-              maxlength="11"
-              placeholder="请输入手机号"
-              autocomplete="tel"
-            />
-          </div>
-          <div v-if="phoneErr" class="error-text">{{ phoneErr }}</div>
-        </div>
-
-        <div v-if="isCodeLogin" class="field" :class="{ 'is-error': codeErr }">
-          <label for="code">验证码</label>
-          <div class="code-row">
-            <div class="input-icon code-input">
+          <div v-if="!isPhoneTab" class="field" :class="{ 'is-error': emailErr }">
+            <label for="reset-email">QQ 邮箱</label>
+            <div class="input-icon">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-                <rect x="3.5" y="6" width="17" height="12" rx="2" />
-                <path d="M8 12h8M8 15h5" />
+                <rect x="3" y="5.5" width="18" height="13" rx="2" />
+                <path d="M3.6 7l8.4 6 8.4-6" />
               </svg>
               <input
-                id="code"
-                v-model="form.code"
+                id="reset-email"
+                v-model="form.email"
                 class="input"
-                type="text"
-                inputmode="numeric"
-                maxlength="6"
-                placeholder="6 位数字验证码"
-                autocomplete="one-time-code"
+                type="email"
+                placeholder="例如 123456@qq.com"
+                autocomplete="username"
               />
             </div>
-            <button
-              class="btn btn-outline code-btn"
-              type="button"
-              :disabled="codeSending || codeCountdown > 0"
-              @click="onSendCode"
-            >
-              {{ codeSending ? '发送中…' : codeBtnLabel }}
-            </button>
+            <div v-if="emailErr" class="error-text">{{ emailErr }}</div>
           </div>
-          <div v-if="codeErr" class="error-text">{{ codeErr }}</div>
-        </div>
 
-        <div v-if="!isCodeLogin" class="field" :class="{ 'is-error': pwErr }">
-          <label for="password">密码</label>
-          <div class="input-icon">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-              <rect x="4.5" y="10" width="15" height="10.5" rx="2" />
-              <path d="M8 10V7.5a4 4 0 0 1 8 0V10" />
-              <circle cx="12" cy="15.2" r="1.2" />
-            </svg>
-            <input
-              id="password"
-              v-model="form.password"
-              class="input"
-              :type="showPwd ? 'text' : 'password'"
-              placeholder="输入密码"
-              autocomplete="current-password"
-            />
-            <button type="button" class="suffix pw-toggle" aria-label="显示密码" @click="showPwd = !showPwd">
+          <div v-else class="field" :class="{ 'is-error': phoneErr }">
+            <label for="reset-phone">手机号</label>
+            <div class="input-icon">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z" />
-                <circle cx="12" cy="12" r="3" />
+                <rect x="7" y="2.5" width="10" height="19" rx="2" />
+                <path d="M11 18.5h2" />
               </svg>
+              <input
+                id="reset-phone"
+                v-model="form.phone"
+                class="input"
+                type="tel"
+                maxlength="11"
+                placeholder="请输入手机号"
+                autocomplete="tel"
+              />
+            </div>
+            <div v-if="phoneErr" class="error-text">{{ phoneErr }}</div>
+          </div>
+
+          <div class="field" :class="{ 'is-error': codeErr }">
+            <label for="reset-code">验证码</label>
+            <div class="code-row">
+              <div class="input-icon code-input">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="3.5" y="6" width="17" height="12" rx="2" />
+                  <path d="M8 12h8M8 15h5" />
+                </svg>
+                <input
+                  id="reset-code"
+                  v-model="form.code"
+                  class="input"
+                  type="text"
+                  inputmode="numeric"
+                  maxlength="6"
+                  placeholder="6 位数字验证码"
+                  autocomplete="one-time-code"
+                />
+              </div>
+              <button
+                class="btn btn-outline code-btn"
+                type="button"
+                :disabled="codeSending || codeCountdown > 0"
+                @click="onSendCode"
+              >
+                {{ codeSending ? '发送中…' : codeBtnLabel }}
+              </button>
+            </div>
+            <div v-if="codeErr" class="error-text">{{ codeErr }}</div>
+          </div>
+
+          <div class="field" :class="{ 'is-error': pwErr }">
+            <label for="reset-password">新密码</label>
+            <div class="input-icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="4.5" y="10" width="15" height="10.5" rx="2" />
+                <path d="M8 10V7.5a4 4 0 0 1 8 0V10" />
+                <circle cx="12" cy="15.2" r="1.2" />
+              </svg>
+              <input
+                id="reset-password"
+                v-model="form.password"
+                class="input"
+                :type="showResetPwd ? 'text' : 'password'"
+                placeholder="至少 8 位，包含字母与数字"
+                autocomplete="new-password"
+              />
+              <button type="button" class="suffix pw-toggle" aria-label="显示密码" @click="showResetPwd = !showResetPwd">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z" />
+                  <circle cx="12" cy="12" r="3" />
+                </svg>
+              </button>
+            </div>
+            <div v-if="pwErr" class="error-text">{{ pwErr }}</div>
+          </div>
+
+          <div class="field" :class="{ 'is-error': pw2Err }">
+            <label for="reset-password2">确认密码</label>
+            <div class="input-icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="4.5" y="10" width="15" height="10.5" rx="2" />
+                <path d="M8 10V7.5a4 4 0 0 1 8 0V10" />
+                <circle cx="12" cy="15.2" r="1.2" />
+              </svg>
+              <input
+                id="reset-password2"
+                v-model="form.password2"
+                class="input"
+                type="password"
+                placeholder="再次输入新密码"
+                autocomplete="new-password"
+              />
+            </div>
+            <div v-if="pw2Err" class="error-text">{{ pw2Err }}</div>
+          </div>
+
+          <button class="btn btn-primary btn-lg btn-block" type="submit" :class="{ 'btn-loading': loading }" :disabled="loading">
+            重置密码
+          </button>
+          <p class="tiny" style="margin-top: 14px; text-align: center">
+            <a class="link" href="#" @click.prevent="backToLoginForm">返回登录</a>
+          </p>
+        </template>
+
+        <template v-else>
+          <div v-if="portal === 'user'" class="login-mode-tabs" role="tablist">
+            <button
+              type="button"
+              class="mode-tab"
+              :class="{ active: outerTab === 'qq' }"
+              @click="setOuterTab('qq')"
+            >
+              QQ 邮箱
+            </button>
+            <button
+              type="button"
+              class="mode-tab"
+              :class="{ active: outerTab === 'phone' }"
+              @click="setOuterTab('phone')"
+            >
+              手机号
             </button>
           </div>
-          <div v-if="pwErr" class="error-text">{{ pwErr }}</div>
-        </div>
 
-        <p class="auth-method-switch tiny" :class="{ 'is-placeholder': portal === 'admin' }">
-          <template v-if="portal === 'user'">
-            <a
-              v-if="!isCodeLogin"
-              class="link"
-              href="#"
-              @click.prevent="setAuthMethod('code')"
-            >使用验证码登录</a>
-            <a
-              v-else
-              class="link"
-              href="#"
-              @click.prevent="setAuthMethod('password')"
-            >使用密码登录</a>
-          </template>
-          <span v-else aria-hidden="true">使用验证码登录</span>
-        </p>
+          <div v-if="!isPhoneTab" class="field" :class="{ 'is-error': emailErr }">
+            <label for="email">{{ emailLabel }}</label>
+            <div class="input-icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="3" y="5.5" width="18" height="13" rx="2" />
+                <path d="M3.6 7l8.4 6 8.4-6" />
+              </svg>
+              <input
+                id="email"
+                v-model="form.email"
+                class="input"
+                :type="portal === 'admin' ? 'text' : 'email'"
+                :placeholder="emailPlaceholder"
+                autocomplete="username"
+              />
+            </div>
+            <div v-if="emailErr" class="error-text">{{ emailErr }}</div>
+          </div>
 
-        <div class="auth-alt">
-          <label class="check">
-            <input v-model="form.remember" type="checkbox" />
-            <span>记住登录状态</span>
-          </label>
-          <a class="link" @click.prevent="onForgot">忘记密码？</a>
-        </div>
+          <div v-if="isPhoneTab" class="field" :class="{ 'is-error': phoneErr }">
+            <label for="phone">手机号</label>
+            <div class="input-icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="7" y="2.5" width="10" height="19" rx="2" />
+                <path d="M11 18.5h2" />
+              </svg>
+              <input
+                id="phone"
+                v-model="form.phone"
+                class="input"
+                type="tel"
+                maxlength="11"
+                placeholder="请输入手机号"
+                autocomplete="tel"
+              />
+            </div>
+            <div v-if="phoneErr" class="error-text">{{ phoneErr }}</div>
+          </div>
 
-        <button class="btn btn-primary btn-lg btn-block" type="submit" :class="{ 'btn-loading': loading }" :disabled="loading">
-          登录
-        </button>
+          <div v-if="isCodeLogin" class="field" :class="{ 'is-error': codeErr }">
+            <label for="code">验证码</label>
+            <div class="code-row">
+              <div class="input-icon code-input">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="3.5" y="6" width="17" height="12" rx="2" />
+                  <path d="M8 12h8M8 15h5" />
+                </svg>
+                <input
+                  id="code"
+                  v-model="form.code"
+                  class="input"
+                  type="text"
+                  inputmode="numeric"
+                  maxlength="6"
+                  placeholder="6 位数字验证码"
+                  autocomplete="one-time-code"
+                />
+              </div>
+              <button
+                class="btn btn-outline code-btn"
+                type="button"
+                :disabled="codeSending || codeCountdown > 0"
+                @click="onSendCode"
+              >
+                {{ codeSending ? '发送中…' : codeBtnLabel }}
+              </button>
+            </div>
+            <div v-if="codeErr" class="error-text">{{ codeErr }}</div>
+          </div>
 
-        <div class="auth-split">切换登录门户</div>
-        <div class="sso-row">
-          <button class="btn btn-outline" type="button" :class="{ active: portal === 'user' }" @click="setPortal('user')">
-            用户端
+          <div v-if="!isCodeLogin" class="field" :class="{ 'is-error': pwErr }">
+            <label for="password">密码</label>
+            <div class="input-icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="4.5" y="10" width="15" height="10.5" rx="2" />
+                <path d="M8 10V7.5a4 4 0 0 1 8 0V10" />
+                <circle cx="12" cy="15.2" r="1.2" />
+              </svg>
+              <input
+                id="password"
+                v-model="form.password"
+                class="input"
+                :type="showPwd ? 'text' : 'password'"
+                placeholder="输入密码"
+                autocomplete="current-password"
+              />
+              <button type="button" class="suffix pw-toggle" aria-label="显示密码" @click="showPwd = !showPwd">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z" />
+                  <circle cx="12" cy="12" r="3" />
+                </svg>
+              </button>
+            </div>
+            <div v-if="pwErr" class="error-text">{{ pwErr }}</div>
+          </div>
+
+          <p class="auth-method-switch tiny" :class="{ 'is-placeholder': portal === 'admin' }">
+            <template v-if="portal === 'user'">
+              <a
+                v-if="!isCodeLogin"
+                class="link"
+                href="#"
+                @click.prevent="setAuthMethod('code')"
+              >使用验证码登录</a>
+              <a
+                v-else
+                class="link"
+                href="#"
+                @click.prevent="setAuthMethod('password')"
+              >使用密码登录</a>
+            </template>
+            <span v-else aria-hidden="true">使用验证码登录</span>
+          </p>
+
+          <div class="auth-alt">
+            <label class="check">
+              <input v-model="form.remember" type="checkbox" />
+              <span>记住登录状态</span>
+            </label>
+            <a class="link" @click.prevent="onForgot">忘记密码？</a>
+          </div>
+
+          <button class="btn btn-primary btn-lg btn-block" type="submit" :class="{ 'btn-loading': loading }" :disabled="loading">
+            登录
           </button>
-          <button class="btn btn-outline" type="button" :class="{ active: portal === 'admin' }" @click="setPortal('admin')">
-            管理端
-          </button>
-        </div>
-        <p class="tiny faint" style="margin-top: 10px; line-height: 1.55">
-          用户端：求职工作台 · 管理端：管理后台 · QQ 邮箱：可用
-        </p>
 
-        <p class="auth-legal">
-          还没有账号？<router-link class="link" :to="registerLink">免费注册</router-link><br />
-          登录即表示同意《用户协议》与《隐私政策》。
-        </p>
+          <div class="auth-split">切换登录门户</div>
+          <div class="sso-row">
+            <button class="btn btn-outline" type="button" :class="{ active: portal === 'user' }" @click="setPortal('user')">
+              用户端
+            </button>
+            <button class="btn btn-outline" type="button" :class="{ active: portal === 'admin' }" @click="setPortal('admin')">
+              管理端
+            </button>
+          </div>
+          <p class="tiny faint" style="margin-top: 10px; line-height: 1.55">
+            用户端：求职工作台 · 管理端：管理后台 · QQ 邮箱：可用
+          </p>
+
+          <p class="auth-legal">
+            还没有账号？<router-link class="link" :to="registerLink">免费注册</router-link><br />
+            登录即表示同意《用户协议》与《隐私政策》。
+          </p>
+        </template>
       </form>
     </section>
   </div>
