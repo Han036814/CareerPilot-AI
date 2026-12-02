@@ -168,15 +168,8 @@ function backToLoginForm() {
   showResetForm.value = false
 }
 
-function clearCodeCountdown() {
-  codeCountdown.value = 0
-  if (codeTimer) {
-    window.clearInterval(codeTimer)
-    codeTimer = undefined
-  }
-}
-
 function setOuterTab(next: OuterTab) {
+  if (showResetForm.value) return
   if (outerTab.value === next) return
   clearFieldErrors()
   form.code = ''
@@ -184,7 +177,6 @@ function setOuterTab(next: OuterTab) {
   form.password2 = ''
   if (next === 'qq') form.phone = ''
   else form.email = ''
-  if (showResetForm.value) clearCodeCountdown()
   outerTab.value = next
   authMethod.value = 'password'
 }
@@ -550,25 +542,6 @@ onUnmounted(() => {
         <p class="sub">{{ cardSub }}</p>
 
         <template v-if="showResetForm">
-          <div class="login-mode-tabs" role="tablist">
-            <button
-              type="button"
-              class="mode-tab"
-              :class="{ active: outerTab === 'qq' }"
-              @click="setOuterTab('qq')"
-            >
-              QQ 邮箱
-            </button>
-            <button
-              type="button"
-              class="mode-tab"
-              :class="{ active: outerTab === 'phone' }"
-              @click="setOuterTab('phone')"
-            >
-              手机号
-            </button>
-          </div>
-
           <div v-if="!isPhoneTab" class="field" :class="{ 'is-error': emailErr }">
             <label for="reset-email">QQ 邮箱</label>
             <div class="input-icon">
