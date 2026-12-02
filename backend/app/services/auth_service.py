@@ -1,22 +1,61 @@
+from __future__ import annotations
+
+import logging
+import random
+import smtplib
+import ssl
+from datetime import datetime, timedelta, timezone
+from email.mime.text import MIMEText
+
 from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
 from app.core.security import create_access_token, hash_password, verify_password
-from app.models.user import User
+from app.models.user import EmailVerificationCode, SmsVerificationCode, User
 from app.repositories.user_repository import UserRepository
-from app.schemas.auth import LoginRequest, RegisterRequest, TokenResponse, UserBrief
+from app.schemas.auth import (
+    AdminRegisterRequest,
+    EmailCodeLoginRequest,
+    EmailCodeSendRequest,
+    LoginRequest,
+    PhoneLoginRequest,
+    RegisterRequest,
+    SmsCodeLoginRequest,
+    SmsCodeSendRequest,
+    TokenResponse,
+    UserBrief,
+)
 from app.schemas.user import PasswordChangeRequest, UserOut, UserProfileUpdate
+from app.services.sms_sender import send_verify_sms
+
+logger = logging.getLogger(__name__)
+
+ADMIN_REGISTER_BLOCKED_EMAIL = "admin@careerpilot.ai"
 
 
 class AuthService:
     def __init__(self, db: Session):
+        self.db = db
         self.repo = UserRepository(db)
 
     def register(self, payload: RegisterRequest) -> TokenResponse:
-        if self.repo.get_by_email(payload.email):
+        email = payload.email.strip().lower()
+        phone = payload.phone.strip()
+        if email == ADMIN_REGISTER_BLOCKED_EMAIL:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="管理员账号不开放注册",
+            )
+        if self.repo.get_by_email(email):
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="该邮箱已被注册",
+            )
+        if self.repo.get_by_phone(phone):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="该手机号已注册",
             )
         if not any(c.isalpha() for c in payload.password) or not any(
             c.isdigit() for c in payload.password
@@ -27,9 +66,40 @@ class AuthService:
             )
 
         user = self.repo.create_user(
-            email=payload.email,
+            email=email,
             password_hash=hash_password(payload.password),
             nickname=payload.nickname.strip(),
+            role="user",
+            phone=phone,
+        )
+        return self._token_response(user)
+
+    def register_admin(self, payload: AdminRegisterRequest) -> TokenResponse:
+        expected = (settings.admin_register_code or "").strip()
+        if not expected or payload.invite_code.strip() != expected:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="内部验证码错误",
+            )
+        account = str(payload.email).strip().lower()
+        if self.repo.get_by_email(account):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="该账号已被注册",
+            )
+        if not any(c.isalpha() for c in payload.password) or not any(
+            c.isdigit() for c in payload.password
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="密码需同时包含字母和数字",
+            )
+        nickname = (account.split("@")[0] if "@" in account else account)[:64] or "管理员"
+        user = self.repo.create_user(
+            email=account,
+            password_hash=hash_password(payload.password),
+            nickname=nickname,
+            role="admin",
         )
         return self._token_response(user)
 
@@ -55,6 +125,220 @@ class AuthService:
                 detail="账号已被禁用",
             )
         return self._token_response(user)
+
+    def login_by_phone(self, payload: PhoneLoginRequest) -> TokenResponse:
+        phone = payload.phone.strip()
+        user = self.repo.get_by_phone(phone)
+        if user is None or not verify_password(payload.password, user.password_hash):
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="手机号或密码错误",
+            )
+        if not user.is_active:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="账号已被禁用",
+            )
+        return self._token_response(user)
+
+    def send_email_code(self, payload: EmailCodeSendRequest) -> None:
+        email = str(payload.email).strip().lower()
+        if not self._is_qq_email(email):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="仅支持 QQ 邮箱验证码登录",
+            )
+        user = self.repo.get_by_email(email)
+        if user is None:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="该邮箱尚未注册，请先注册",
+            )
+
+        now = datetime.now(timezone.utc)
+        recent = (
+            self.db.query(EmailVerificationCode)
+            .filter(
+                EmailVerificationCode.email == email,
+                EmailVerificationCode.expires_at > now,
+                EmailVerificationCode.created_at >= now - timedelta(seconds=60),
+            )
+            .first()
+        )
+        if recent:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="发送过于频繁，请 60 秒后再试",
+            )
+
+        code = f"{random.randint(0, 999999):06d}"
+        row = EmailVerificationCode(
+            email=email,
+            code=code,
+            purpose="login",
+            expires_at=now + timedelta(minutes=5),
+            used=0,
+            created_at=now,
+        )
+        self.db.add(row)
+        self.db.commit()
+        self.db.refresh(row)
+
+        if not settings.email_code_configured:
+            logger.info("[DEV] %s 登录验证码：%s（5 分钟内有效）", email, code)
+            return
+
+        try:
+            self._send_login_code_mail(email, code)
+        except HTTPException:
+            self.db.delete(row)
+            self.db.commit()
+            raise
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("SMTP send failed: %s", exc)
+            self.db.delete(row)
+            self.db.commit()
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail="验证码邮件发送失败，请稍后重试",
+            ) from exc
+
+    def login_by_email_code(self, payload: EmailCodeLoginRequest) -> TokenResponse:
+        email = str(payload.email).strip().lower()
+        now = datetime.now(timezone.utc)
+        row = (
+            self.db.query(EmailVerificationCode)
+            .filter(
+                EmailVerificationCode.email == email,
+                EmailVerificationCode.used == 0,
+                EmailVerificationCode.expires_at > now,
+                EmailVerificationCode.purpose == "login",
+            )
+            .order_by(EmailVerificationCode.created_at.desc())
+            .first()
+        )
+        if row is None or row.code != payload.code.strip():
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="验证码错误或已过期",
+            )
+        row.used = 1
+        self.db.add(row)
+        self.db.commit()
+
+        user = self.repo.get_by_email(email)
+        if user is None:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="验证码错误或已过期",
+            )
+        if not user.is_active:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="账号已被禁用",
+            )
+        return self._token_response(user)
+
+    def send_sms_code(self, payload: SmsCodeSendRequest) -> None:
+        phone = payload.phone.strip()
+        user = self.repo.get_by_phone(phone)
+        if user is None:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="该手机号尚未注册，请先注册",
+            )
+
+        now = datetime.now(timezone.utc)
+        recent = (
+            self.db.query(SmsVerificationCode)
+            .filter(
+                SmsVerificationCode.phone == phone,
+                SmsVerificationCode.expires_at > now,
+                SmsVerificationCode.created_at >= now - timedelta(seconds=60),
+            )
+            .first()
+        )
+        if recent:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="发送过于频繁，请 60 秒后再试",
+            )
+
+        code = f"{random.randint(0, 999999):06d}"
+
+        if settings.aliyun_sms_configured:
+            send_verify_sms(phone, code)
+        else:
+            logger.info("[DEV] 手机号 %s 登录验证码：%s（5 分钟内有效）", phone, code)
+
+        row = SmsVerificationCode(
+            phone=phone,
+            code=code,
+            purpose="login",
+            expires_at=now + timedelta(minutes=5),
+            used=0,
+            created_at=now,
+        )
+        self.db.add(row)
+        self.db.commit()
+        self.db.refresh(row)
+
+    def login_by_sms_code(self, payload: SmsCodeLoginRequest) -> TokenResponse:
+        phone = payload.phone.strip()
+        now = datetime.now(timezone.utc)
+        row = (
+            self.db.query(SmsVerificationCode)
+            .filter(
+                SmsVerificationCode.phone == phone,
+                SmsVerificationCode.used == 0,
+                SmsVerificationCode.expires_at > now,
+                SmsVerificationCode.purpose == "login",
+            )
+            .order_by(SmsVerificationCode.created_at.desc())
+            .first()
+        )
+        if row is None or row.code != payload.code.strip():
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="验证码错误或已过期",
+            )
+        row.used = 1
+        self.db.add(row)
+        self.db.commit()
+
+        user = self.repo.get_by_phone(phone)
+        if user is None:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="验证码错误或已过期",
+            )
+        if not user.is_active:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="账号已被禁用",
+            )
+        return self._token_response(user)
+
+    @staticmethod
+    def _send_login_code_mail(to_email: str, code: str) -> None:
+        msg = MIMEText(
+            f"验证码 {code}，5 分钟内有效，请勿泄露给他人。",
+            "plain",
+            "utf-8",
+        )
+        msg["Subject"] = "CareerPilot AI 登录验证码"
+        msg["From"] = f"{settings.email_from_name} <{settings.smtp_user}>"
+        msg["To"] = to_email
+
+        context = ssl.create_default_context()
+        with smtplib.SMTP_SSL(
+            settings.smtp_host,
+            settings.smtp_port,
+            context=context,
+            timeout=20,
+        ) as server:
+            server.login(settings.smtp_user, settings.smtp_auth_code)
+            server.sendmail(settings.smtp_user, [to_email], msg.as_string())
 
     @staticmethod
     def _is_qq_email(email: str) -> bool:

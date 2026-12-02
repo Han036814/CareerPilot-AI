@@ -5,20 +5,26 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { useAuthStore } from '@/stores/auth'
 
 type Portal = 'user' | 'admin'
+type OuterTab = 'qq' | 'phone'
+type AuthMethod = 'password' | 'code'
 
 const auth = useAuthStore()
 const router = useRouter()
 const route = useRoute()
+
 const loading = ref(false)
 const showPwd = ref(false)
 const emailErr = ref('')
 const pwErr = ref('')
-const mode = ref<'qq_email' | 'email'>('qq_email')
+const phoneErr = ref('')
+const codeErr = ref('')
+const outerTab = ref<OuterTab>('qq')
+const authMethod = ref<AuthMethod>('password')
+const codeSending = ref(false)
+const codeCountdown = ref(0)
+let codeTimer: number | undefined
 
 const portal = ref<Portal>(route.query.portal === 'admin' ? 'admin' : 'user')
-
-const USER_DEMO = { email: 'zhang.yuhang@qq.com', password: 'careerpilot' }
-const ADMIN_DEMO = { email: 'admin@careerpilot.ai', password: 'admin123' }
 
 const clockText = ref('--:--:--')
 const sessionId = ref('CP-····-····')
@@ -91,21 +97,62 @@ async function runTypewriter() {
 const form = reactive({
   email: '',
   password: '',
+  phone: '',
+  code: '',
   remember: true,
 })
 
-if (portal.value === 'admin') mode.value = 'email'
+const isPhoneTab = computed(() => portal.value === 'user' && outerTab.value === 'phone')
+const isCodeLogin = computed(() => portal.value === 'user' && authMethod.value === 'code')
+const emailLabel = computed(() => (portal.value === 'admin' ? '账号' : 'QQ 邮箱'))
+const emailPlaceholder = computed(() =>
+  portal.value === 'admin' ? '请输入管理员账号' : '例如 123456@qq.com',
+)
+const codeBtnLabel = computed(() =>
+  codeCountdown.value > 0 ? `${codeCountdown.value}s 后重发` : '获取验证码',
+)
+const registerLink = computed(() =>
+  portal.value === 'admin' ? { path: '/register', query: { portal: 'admin' } } : { path: '/register' },
+)
 
-const emailLabel = computed(() => (mode.value === 'qq_email' ? 'QQ 邮箱' : '邮箱'))
-const emailPlaceholder = computed(() => (mode.value === 'qq_email' ? '例如 123456@qq.com' : 'you@example.com'))
-const submitLabel = computed(() => (mode.value === 'qq_email' ? 'QQ 邮箱登录' : '登录'))
-
-function switchPortalMode(next: Portal) {
+function clearFieldErrors() {
   emailErr.value = ''
   pwErr.value = ''
+  phoneErr.value = ''
+  codeErr.value = ''
+}
+
+function resetFormFields() {
   form.email = ''
   form.password = ''
-  mode.value = next === 'admin' ? 'email' : 'qq_email'
+  form.phone = ''
+  form.code = ''
+}
+
+function switchPortalMode(_next?: Portal) {
+  clearFieldErrors()
+  resetFormFields()
+  outerTab.value = 'qq'
+  authMethod.value = 'password'
+}
+
+function setOuterTab(next: OuterTab) {
+  if (outerTab.value === next) return
+  clearFieldErrors()
+  form.code = ''
+  form.password = ''
+  if (next === 'qq') form.phone = ''
+  else form.email = ''
+  outerTab.value = next
+  authMethod.value = 'password'
+}
+
+function setAuthMethod(next: AuthMethod) {
+  if (authMethod.value === next) return
+  clearFieldErrors()
+  form.code = ''
+  form.password = ''
+  authMethod.value = next
 }
 
 function setPortal(next: Portal) {
@@ -118,34 +165,101 @@ function setPortal(next: Portal) {
   switchPortalMode(next)
 }
 
-function fillDemo() {
-  emailErr.value = ''
-  pwErr.value = ''
-  if (portal.value === 'admin') {
-    mode.value = 'email'
-    form.email = ADMIN_DEMO.email
-    form.password = ADMIN_DEMO.password
-  } else {
-    mode.value = 'qq_email'
-    form.email = USER_DEMO.email
-    form.password = USER_DEMO.password
-  }
-  ElMessage.success(portal.value === 'admin' ? '已填入管理端演示账号' : '已填入用户端演示账号')
-}
-
 function isQqEmail(email: string) {
   const e = email.trim().toLowerCase()
   return e.endsWith('@qq.com') || e.endsWith('@foxmail.com')
 }
 
-function validate() {
+function isPhone(phone: string) {
+  return /^1\d{10}$/.test(phone.trim())
+}
+
+function startCodeCountdown() {
+  codeCountdown.value = 60
+  if (codeTimer) window.clearInterval(codeTimer)
+  codeTimer = window.setInterval(() => {
+    codeCountdown.value -= 1
+    if (codeCountdown.value <= 0 && codeTimer) {
+      window.clearInterval(codeTimer)
+      codeTimer = undefined
+    }
+  }, 1000)
+}
+
+function codeSendErrorMessage(err: unknown) {
+  const detail = (err as { response?: { data?: { detail?: unknown } } })?.response?.data?.detail
+  return typeof detail === 'string' && detail.trim()
+    ? detail
+    : '验证码发送失败，请稍后重试'
+}
+
+async function onSendCode() {
   emailErr.value = ''
-  pwErr.value = ''
+  phoneErr.value = ''
+  codeErr.value = ''
+  if (codeCountdown.value > 0 || codeSending.value) return
+
+  if (isPhoneTab.value) {
+    const phone = form.phone.trim()
+    if (!isPhone(phone)) {
+      phoneErr.value = '请输入 11 位大陆手机号'
+      return
+    }
+    codeSending.value = true
+    try {
+      await auth.sendSmsCode({ phone })
+      ElMessage.success('验证码已发送，5 分钟内有效')
+      startCodeCountdown()
+    } catch (err: unknown) {
+      ElMessage.error(codeSendErrorMessage(err))
+    } finally {
+      codeSending.value = false
+    }
+    return
+  }
+
   const email = form.email.trim()
-  const emailOk = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
-  if (!emailOk) emailErr.value = '请输入有效的邮箱地址'
-  else if (portal.value === 'user' && mode.value === 'qq_email' && !isQqEmail(email)) {
-    emailErr.value = 'QQ 邮箱登录仅支持 @qq.com 或 @foxmail.com'
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !isQqEmail(email)) {
+    emailErr.value = '请输入有效的 QQ 邮箱（@qq.com / @foxmail.com）'
+    return
+  }
+  codeSending.value = true
+  try {
+    await auth.sendEmailCode({ email })
+    ElMessage.success('验证码已发送，5 分钟内有效')
+    startCodeCountdown()
+  } catch (err: unknown) {
+    ElMessage.error(codeSendErrorMessage(err))
+  } finally {
+    codeSending.value = false
+  }
+}
+
+function validate() {
+  clearFieldErrors()
+  if (isPhoneTab.value) {
+    if (!isPhone(form.phone)) phoneErr.value = '请输入 11 位大陆手机号'
+    if (isCodeLogin.value) {
+      if (!/^\d{6}$/.test(form.code.trim())) codeErr.value = '请输入 6 位数字验证码'
+      return !phoneErr.value && !codeErr.value
+    }
+    if (form.password.length < 6) pwErr.value = '密码至少 6 位'
+    return !phoneErr.value && !pwErr.value
+  }
+
+  const email = form.email.trim()
+  if (portal.value === 'admin') {
+    if (email.length < 2) emailErr.value = '请输入账号'
+  } else {
+    const emailOk = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
+    if (!emailOk) emailErr.value = '请输入有效的邮箱地址'
+    else if (!isQqEmail(email)) {
+      emailErr.value = 'QQ 邮箱登录仅支持 @qq.com 或 @foxmail.com'
+    }
+  }
+  if (isCodeLogin.value) {
+    if (!/^\d{6}$/.test(form.code.trim())) codeErr.value = '请输入 6 位数字验证码'
+    return !emailErr.value && !codeErr.value
   }
   if (form.password.length < 6) pwErr.value = '密码至少 6 位'
   return !emailErr.value && !pwErr.value
@@ -168,7 +282,7 @@ async function onSubmit() {
       await auth.login({ email: form.email.trim(), password: form.password }, form.remember)
       if (auth.user?.role !== 'admin') {
         await auth.logout()
-        ElMessage.error('该账号不是管理员')
+        ElMessage.error('请切换到用户端登录')
         return
       }
       ElMessage.success('管理员登录成功')
@@ -176,11 +290,24 @@ async function onSubmit() {
       return
     }
 
-    if (mode.value === 'qq_email') {
-      await auth.loginQqEmail({ email: form.email.trim(), password: form.password }, form.remember)
+    if (isPhoneTab.value) {
+      if (isCodeLogin.value) {
+        await auth.loginBySmsCode(
+          { phone: form.phone.trim(), code: form.code.trim() },
+          form.remember,
+        )
+      } else {
+        await auth.loginByPhone({ phone: form.phone.trim(), password: form.password }, form.remember)
+      }
+    } else if (isCodeLogin.value) {
+      await auth.loginByEmailCode(
+        { email: form.email.trim(), code: form.code.trim() },
+        form.remember,
+      )
     } else {
-      await auth.login({ email: form.email.trim(), password: form.password }, form.remember)
+      await auth.loginQqEmail({ email: form.email.trim(), password: form.password }, form.remember)
     }
+
     if (auth.user?.role === 'admin') {
       await auth.logout()
       ElMessage.error('请切换到管理端登录')
@@ -190,7 +317,7 @@ async function onSubmit() {
     await router.replace(resolveRedirect('/dashboard'))
   } catch (err: unknown) {
     const detail = (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail
-    ElMessage.error(detail || '登录失败，请检查邮箱和密码')
+    ElMessage.error(typeof detail === 'string' ? detail : '登录失败，请检查账号和密码')
   } finally {
     loading.value = false
   }
@@ -198,9 +325,11 @@ async function onSubmit() {
 
 function onForgot() {
   ElMessageBox.alert(
-    mode.value === 'qq_email'
-      ? '请使用已在本平台注册的 QQ 邮箱账号。若忘记密码，可重新注册或联系管理员重置。'
-      : '请联系管理员重置密码，或使用已注册邮箱重新注册。',
+    isPhoneTab.value
+      ? '请使用注册时填写的手机号登录。若忘记密码，可联系管理员重置。'
+      : portal.value === 'user'
+        ? '请使用已在本平台注册的 QQ 邮箱账号。若忘记密码，可重新注册或联系管理员重置。'
+        : '请联系管理员重置密码，或使用已注册邮箱重新注册。',
     '忘记密码',
     { confirmButtonText: '知道了' },
   )
@@ -229,6 +358,7 @@ onUnmounted(() => {
   typeAborted = true
   if (clockTimer) window.clearInterval(clockTimer)
   if (typeTimer) window.clearTimeout(typeTimer)
+  if (codeTimer) window.clearInterval(codeTimer)
 })
 </script>
 
@@ -317,31 +447,30 @@ onUnmounted(() => {
         </div>
 
         <h2>欢迎回来</h2>
-        <p class="sub">选择登录方式。QQ 邮箱使用本站账号密码。</p>
+        <p class="sub">
+          {{ portal === 'admin' ? '使用管理员账号与密码登录后台。' : '选择 QQ 邮箱或手机号登录。' }}
+        </p>
 
-        <div class="login-mode-tabs" role="tablist">
-          <button type="button" class="mode-tab" :class="{ active: mode === 'qq_email' }" @click="mode = 'qq_email'">
+        <div v-if="portal === 'user'" class="login-mode-tabs" role="tablist">
+          <button
+            type="button"
+            class="mode-tab"
+            :class="{ active: outerTab === 'qq' }"
+            @click="setOuterTab('qq')"
+          >
             QQ 邮箱
           </button>
-          <button type="button" class="mode-tab" :class="{ active: mode === 'email' }" @click="mode = 'email'">
-            其他邮箱
+          <button
+            type="button"
+            class="mode-tab"
+            :class="{ active: outerTab === 'phone' }"
+            @click="setOuterTab('phone')"
+          >
+            手机号
           </button>
         </div>
 
-        <div class="auth-note">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round">
-            <circle cx="12" cy="12" r="9" />
-            <path d="M12 11v5.5" />
-            <circle cx="12" cy="8" r=".9" fill="currentColor" stroke="none" />
-          </svg>
-          <div>
-            <b>用户端演示账号：</b>zhang.yuhang@qq.com / careerpilot。
-            <b>管理端演示账号：</b>admin@careerpilot.ai / admin123。
-            <a class="link" href="#" @click.prevent="fillDemo">重新填入</a>
-          </div>
-        </div>
-
-        <div class="field" :class="{ 'is-error': emailErr }">
+        <div v-if="!isPhoneTab" class="field" :class="{ 'is-error': emailErr }">
           <label for="email">{{ emailLabel }}</label>
           <div class="input-icon">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
@@ -352,15 +481,66 @@ onUnmounted(() => {
               id="email"
               v-model="form.email"
               class="input"
-              type="email"
+              :type="portal === 'admin' ? 'text' : 'email'"
               :placeholder="emailPlaceholder"
-              autocomplete="email"
+              autocomplete="username"
             />
           </div>
           <div v-if="emailErr" class="error-text">{{ emailErr }}</div>
         </div>
 
-        <div class="field" :class="{ 'is-error': pwErr }">
+        <div v-if="isPhoneTab" class="field" :class="{ 'is-error': phoneErr }">
+          <label for="phone">手机号</label>
+          <div class="input-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="7" y="2.5" width="10" height="19" rx="2" />
+              <path d="M11 18.5h2" />
+            </svg>
+            <input
+              id="phone"
+              v-model="form.phone"
+              class="input"
+              type="tel"
+              maxlength="11"
+              placeholder="请输入手机号"
+              autocomplete="tel"
+            />
+          </div>
+          <div v-if="phoneErr" class="error-text">{{ phoneErr }}</div>
+        </div>
+
+        <div v-if="isCodeLogin" class="field" :class="{ 'is-error': codeErr }">
+          <label for="code">验证码</label>
+          <div class="code-row">
+            <div class="input-icon code-input">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="3.5" y="6" width="17" height="12" rx="2" />
+                <path d="M8 12h8M8 15h5" />
+              </svg>
+              <input
+                id="code"
+                v-model="form.code"
+                class="input"
+                type="text"
+                inputmode="numeric"
+                maxlength="6"
+                placeholder="6 位数字验证码"
+                autocomplete="one-time-code"
+              />
+            </div>
+            <button
+              class="btn btn-outline code-btn"
+              type="button"
+              :disabled="codeSending || codeCountdown > 0"
+              @click="onSendCode"
+            >
+              {{ codeSending ? '发送中…' : codeBtnLabel }}
+            </button>
+          </div>
+          <div v-if="codeErr" class="error-text">{{ codeErr }}</div>
+        </div>
+
+        <div v-if="!isCodeLogin" class="field" :class="{ 'is-error': pwErr }">
           <label for="password">密码</label>
           <div class="input-icon">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
@@ -386,6 +566,24 @@ onUnmounted(() => {
           <div v-if="pwErr" class="error-text">{{ pwErr }}</div>
         </div>
 
+        <p class="auth-method-switch tiny" :class="{ 'is-placeholder': portal === 'admin' }">
+          <template v-if="portal === 'user'">
+            <a
+              v-if="!isCodeLogin"
+              class="link"
+              href="#"
+              @click.prevent="setAuthMethod('code')"
+            >使用验证码登录</a>
+            <a
+              v-else
+              class="link"
+              href="#"
+              @click.prevent="setAuthMethod('password')"
+            >使用密码登录</a>
+          </template>
+          <span v-else aria-hidden="true">使用验证码登录</span>
+        </p>
+
         <div class="auth-alt">
           <label class="check">
             <input v-model="form.remember" type="checkbox" />
@@ -395,7 +593,7 @@ onUnmounted(() => {
         </div>
 
         <button class="btn btn-primary btn-lg btn-block" type="submit" :class="{ 'btn-loading': loading }" :disabled="loading">
-          {{ submitLabel }}
+          登录
         </button>
 
         <div class="auth-split">切换登录门户</div>
@@ -412,7 +610,7 @@ onUnmounted(() => {
         </p>
 
         <p class="auth-legal">
-          还没有账号？<router-link class="link" to="/register">免费注册</router-link><br />
+          还没有账号？<router-link class="link" :to="registerLink">免费注册</router-link><br />
           登录即表示同意《用户协议》与《隐私政策》。
         </p>
       </form>
@@ -552,7 +750,7 @@ onUnmounted(() => {
   grid-template-columns: 1fr 1fr;
   gap: 6px;
   padding: 4px;
-  margin: 0 0 12px;
+  margin: 0 0 10px;
   background: rgba(8, 23, 51, 0.4);
   border: 1px solid rgba(255, 255, 255, 0.12);
   border-radius: 12px;
@@ -564,12 +762,37 @@ onUnmounted(() => {
   background: transparent;
   color: rgba(255, 255, 255, 0.55);
   font-weight: 600;
+  font-size: 13px;
   cursor: pointer;
+  padding: 0 4px;
 }
 .mode-tab.active {
   background: rgba(255, 255, 255, 0.14);
   color: #fff;
   box-shadow: none;
+}
+.auth-method-switch {
+  margin: -4px 0 12px;
+  text-align: right;
+  min-height: 1.5em;
+  line-height: 1.5;
+}
+.auth-method-switch.is-placeholder {
+  visibility: hidden;
+}
+.code-row {
+  display: flex;
+  gap: 8px;
+  align-items: stretch;
+}
+.code-input {
+  flex: 1;
+  min-width: 0;
+}
+.code-btn {
+  flex: none;
+  min-width: 112px;
+  white-space: nowrap;
 }
 @keyframes authPulse {
   0% {

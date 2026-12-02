@@ -23,6 +23,15 @@ class UserRepository:
             .first()
         )
 
+    def get_by_phone(self, phone: str) -> User | None:
+        return (
+            self.db.query(User)
+            .options(joinedload(User.profile))
+            .join(UserProfile, UserProfile.user_id == User.id)
+            .filter(UserProfile.phone == phone)
+            .first()
+        )
+
     def get_by_oauth(self, provider: str, openid: str) -> User | None:
         return (
             self.db.query(User)
@@ -38,6 +47,7 @@ class UserRepository:
         password_hash: str,
         nickname: str,
         role: str = "user",
+        phone: str | None = None,
         avatar_url: str | None = None,
         oauth_provider: str | None = None,
         oauth_openid: str | None = None,
@@ -54,7 +64,7 @@ class UserRepository:
             oauth_openid=oauth_openid,
             oauth_unionid=oauth_unionid,
         )
-        profile = UserProfile(user=user)
+        profile = UserProfile(user=user, phone=phone)
         self.db.add(user)
         self.db.add(profile)
         self.db.commit()

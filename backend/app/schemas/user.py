@@ -20,7 +20,7 @@ class UserProfileOut(BaseModel):
 
 class UserOut(BaseModel):
     id: int
-    email: EmailStr
+    email: str
     nickname: str
     avatar_url: str | None = None
     role: str

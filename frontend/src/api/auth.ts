@@ -33,8 +33,21 @@ export interface TokenPayload {
   user: UserBrief
 }
 
-export function registerApi(data: { email: string; password: string; nickname: string }) {
+export function registerApi(data: {
+  email: string
+  password: string
+  nickname: string
+  phone: string
+}) {
   return request.post<ApiResponse<TokenPayload>>('/api/v1/auth/register', data)
+}
+
+export function registerAdminApi(data: {
+  email: string
+  password: string
+  invite_code: string
+}) {
+  return request.post<ApiResponse<TokenPayload>>('/api/v1/auth/register/admin', data)
 }
 
 export function loginApi(data: { email: string; password: string }) {
@@ -43,6 +56,26 @@ export function loginApi(data: { email: string; password: string }) {
 
 export function loginQqEmailApi(data: { email: string; password: string }) {
   return request.post<ApiResponse<TokenPayload>>('/api/v1/auth/login/qq-email', data)
+}
+
+export function loginByPhoneApi(data: { phone: string; password: string }) {
+  return request.post<ApiResponse<TokenPayload>>('/api/v1/auth/login/phone', data)
+}
+
+export function sendEmailCodeApi(data: { email: string }) {
+  return request.post<ApiResponse<{ message: string }>>('/api/v1/auth/email-code/send', data)
+}
+
+export function loginByEmailCodeApi(data: { email: string; code: string }) {
+  return request.post<ApiResponse<TokenPayload>>('/api/v1/auth/login/email-code', data)
+}
+
+export function sendSmsCodeApi(data: { phone: string }) {
+  return request.post<ApiResponse<{ message: string }>>('/api/v1/auth/sms-code/send', data)
+}
+
+export function loginBySmsCodeApi(data: { phone: string; code: string }) {
+  return request.post<ApiResponse<TokenPayload>>('/api/v1/auth/login/sms-code', data)
 }
 
 export interface OAuthProviderStatus {

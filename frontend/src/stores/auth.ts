@@ -4,9 +4,14 @@ import {
   changePasswordApi,
   fetchMeApi,
   loginApi,
+  loginByEmailCodeApi,
+  loginByPhoneApi,
+  loginBySmsCodeApi,
   loginQqEmailApi,
   logoutApi,
   registerApi,
+  sendEmailCodeApi,
+  sendSmsCodeApi,
   updateProfileApi,
   type UserInfo,
 } from '@/api/auth'
@@ -22,27 +27,58 @@ export const useAuthStore = defineStore('auth', () => {
   const displayName = computed(() => user.value?.nickname || '用户')
   const initial = computed(() => (displayName.value.trim().charAt(0) || 'U').toUpperCase())
 
-  async function register(payload: { email: string; password: string; nickname: string }, remember = true) {
-    const { data } = await registerApi(payload)
-    token.value = data.data.access_token
-    setToken(data.data.access_token, remember)
+  async function applyToken(accessToken: string, remember: boolean) {
+    token.value = accessToken
+    setToken(accessToken, remember)
     await fetchMe()
+  }
+
+  async function register(
+    payload: { email: string; password: string; nickname: string; phone: string },
+    remember = true,
+  ) {
+    const { data } = await registerApi(payload)
+    await applyToken(data.data.access_token, remember)
     return data.data
   }
 
   async function login(payload: { email: string; password: string }, remember = true) {
     const { data } = await loginApi(payload)
-    token.value = data.data.access_token
-    setToken(data.data.access_token, remember)
-    await fetchMe()
+    await applyToken(data.data.access_token, remember)
     return data.data
   }
 
   async function loginQqEmail(payload: { email: string; password: string }, remember = true) {
     const { data } = await loginQqEmailApi(payload)
-    token.value = data.data.access_token
-    setToken(data.data.access_token, remember)
-    await fetchMe()
+    await applyToken(data.data.access_token, remember)
+    return data.data
+  }
+
+  async function loginByPhone(payload: { phone: string; password: string }, remember = true) {
+    const { data } = await loginByPhoneApi(payload)
+    await applyToken(data.data.access_token, remember)
+    return data.data
+  }
+
+  async function sendEmailCode(payload: { email: string }) {
+    const { data } = await sendEmailCodeApi(payload)
+    return data.data
+  }
+
+  async function loginByEmailCode(payload: { email: string; code: string }, remember = true) {
+    const { data } = await loginByEmailCodeApi(payload)
+    await applyToken(data.data.access_token, remember)
+    return data.data
+  }
+
+  async function sendSmsCode(payload: { phone: string }) {
+    const { data } = await sendSmsCodeApi(payload)
+    return data.data
+  }
+
+  async function loginBySmsCode(payload: { phone: string; code: string }, remember = true) {
+    const { data } = await loginBySmsCodeApi(payload)
+    await applyToken(data.data.access_token, remember)
     return data.data
   }
 
@@ -104,6 +140,11 @@ export const useAuthStore = defineStore('auth', () => {
     register,
     login,
     loginQqEmail,
+    loginByPhone,
+    sendEmailCode,
+    loginByEmailCode,
+    sendSmsCode,
+    loginBySmsCode,
     fetchMe,
     bootstrap,
     updateProfile,

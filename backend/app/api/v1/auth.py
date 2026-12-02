@@ -8,7 +8,17 @@ from app.core.config import settings
 from app.core.database import get_db
 from app.core.deps import get_current_user
 from app.models.user import User
-from app.schemas.auth import LoginRequest, RegisterRequest, TokenResponse
+from app.schemas.auth import (
+    AdminRegisterRequest,
+    EmailCodeLoginRequest,
+    EmailCodeSendRequest,
+    LoginRequest,
+    PhoneLoginRequest,
+    RegisterRequest,
+    SmsCodeLoginRequest,
+    SmsCodeSendRequest,
+    TokenResponse,
+)
 from app.schemas.common import ApiResponse, MessageResponse
 from app.schemas.user import UserOut
 from app.services.auth_service import AuthService
@@ -24,6 +34,12 @@ def register(payload: RegisterRequest, db: Session = Depends(get_db)):
     return ApiResponse(data=data, message="注册成功")
 
 
+@router.post("/register/admin", response_model=ApiResponse[TokenResponse])
+def register_admin(payload: AdminRegisterRequest, db: Session = Depends(get_db)):
+    data = AuthService(db).register_admin(payload)
+    return ApiResponse(data=data, message="管理员注册成功")
+
+
 @router.post("/login", response_model=ApiResponse[TokenResponse])
 def login(payload: LoginRequest, db: Session = Depends(get_db)):
     data = AuthService(db).login(payload)
@@ -35,6 +51,42 @@ def login_qq_email(payload: LoginRequest, db: Session = Depends(get_db)):
     """QQ 邮箱专用登录：仅允许 @qq.com / @foxmail.com。"""
     data = AuthService(db).login(payload, require_qq_email=True)
     return ApiResponse(data=data, message="QQ 邮箱登录成功")
+
+
+@router.post("/login/phone", response_model=ApiResponse[TokenResponse])
+def login_phone(payload: PhoneLoginRequest, db: Session = Depends(get_db)):
+    data = AuthService(db).login_by_phone(payload)
+    return ApiResponse(data=data, message="登录成功")
+
+
+@router.post("/email-code/send", response_model=ApiResponse[MessageResponse])
+def send_email_code(payload: EmailCodeSendRequest, db: Session = Depends(get_db)):
+    AuthService(db).send_email_code(payload)
+    return ApiResponse(
+        data=MessageResponse(message="验证码已发送，5 分钟内有效"),
+        message="验证码已发送，5 分钟内有效",
+    )
+
+
+@router.post("/login/email-code", response_model=ApiResponse[TokenResponse])
+def login_email_code(payload: EmailCodeLoginRequest, db: Session = Depends(get_db)):
+    data = AuthService(db).login_by_email_code(payload)
+    return ApiResponse(data=data, message="登录成功")
+
+
+@router.post("/sms-code/send", response_model=ApiResponse[MessageResponse])
+def send_sms_code(payload: SmsCodeSendRequest, db: Session = Depends(get_db)):
+    AuthService(db).send_sms_code(payload)
+    return ApiResponse(
+        data=MessageResponse(message="验证码已发送，5 分钟内有效"),
+        message="验证码已发送，5 分钟内有效",
+    )
+
+
+@router.post("/login/sms-code", response_model=ApiResponse[TokenResponse])
+def login_sms_code(payload: SmsCodeLoginRequest, db: Session = Depends(get_db)):
+    data = AuthService(db).login_by_sms_code(payload)
+    return ApiResponse(data=data, message="登录成功")
 
 
 @router.get("/oauth/providers")

@@ -61,9 +61,35 @@ class Settings(BaseSettings):
     oauth_demo_mode: bool = True
     oauth_demo_email: str = "zhang.yuhang@qq.com"
 
+    smtp_host: str = "smtp.qq.com"
+    smtp_port: int = 465
+    smtp_user: str = ""
+    smtp_auth_code: str = ""
+    email_from_name: str = "CareerPilot AI"
+
+    admin_register_code: str = ""
+
+    aliyun_sms_access_key_id: str = ""
+    aliyun_sms_access_key_secret: str = ""
+    aliyun_sms_sign_name: str = ""
+    aliyun_sms_template_code: str = ""
+
     @property
     def max_resume_bytes(self) -> int:
         return self.max_resume_size_mb * 1024 * 1024
+
+    @property
+    def email_code_configured(self) -> bool:
+        return bool(self.smtp_user.strip() and self.smtp_auth_code.strip())
+
+    @property
+    def aliyun_sms_configured(self) -> bool:
+        return bool(
+            self.aliyun_sms_access_key_id.strip()
+            and self.aliyun_sms_access_key_secret.strip()
+            and self.aliyun_sms_sign_name.strip()
+            and self.aliyun_sms_template_code.strip()
+        )
 
     @property
     def llm_configured(self) -> bool:

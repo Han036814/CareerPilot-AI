@@ -19,11 +19,13 @@ from app.models.learning import (
 )
 from app.models.resume import Resume, ResumeVersion
 from app.models.skill import SkillDependency, SkillGapAnalysis, SkillHistory, UserSkill
-from app.models.user import User, UserProfile
+from app.models.user import EmailVerificationCode, SmsVerificationCode, User, UserProfile
 
 __all__ = [
     "User",
     "UserProfile",
+    "EmailVerificationCode",
+    "SmsVerificationCode",
     "Resume",
     "ResumeVersion",
     "JobPosition",
