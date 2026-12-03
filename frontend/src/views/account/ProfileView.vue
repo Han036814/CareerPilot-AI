@@ -8,6 +8,8 @@ import { listApplicationsApi } from '@/api/application'
 import { membershipOverviewApi } from '@/api/membership'
 import { listSkillsApi, type SkillItem } from '@/api/skill'
 
+defineOptions({ name: 'ProfileView' })
+
 const auth = useAuthStore()
 const router = useRouter()
 const saving = ref(false)

@@ -62,7 +62,7 @@ export function loginByPhoneApi(data: { phone: string; password: string }) {
   return request.post<ApiResponse<TokenPayload>>('/api/v1/auth/login/phone', data)
 }
 
-export function sendEmailCodeApi(data: { email: string }) {
+export function sendEmailCodeApi(data: { email: string; purpose?: 'login' | 'reset' }) {
   return request.post<ApiResponse<{ message: string }>>('/api/v1/auth/email-code/send', data)
 }
 
@@ -70,7 +70,19 @@ export function loginByEmailCodeApi(data: { email: string; code: string }) {
   return request.post<ApiResponse<TokenPayload>>('/api/v1/auth/login/email-code', data)
 }
 
-export function sendSmsCodeApi(data: { phone: string }) {
+export function resetPasswordApi(data: { email: string; code: string; new_password: string }) {
+  return request.post<ApiResponse<{ message: string }>>('/api/v1/auth/password/reset', data)
+}
+
+export function resetPasswordByPhoneApi(data: {
+  phone: string
+  code: string
+  new_password: string
+}) {
+  return request.post<ApiResponse<{ message: string }>>('/api/v1/auth/password/reset/phone', data)
+}
+
+export function sendSmsCodeApi(data: { phone: string; purpose?: 'login' | 'reset' }) {
   return request.post<ApiResponse<{ message: string }>>('/api/v1/auth/sms-code/send', data)
 }
 

@@ -10,6 +10,8 @@ import {
   loginQqEmailApi,
   logoutApi,
   registerApi,
+  resetPasswordApi,
+  resetPasswordByPhoneApi,
   sendEmailCodeApi,
   sendSmsCodeApi,
   updateProfileApi,
@@ -60,8 +62,22 @@ export const useAuthStore = defineStore('auth', () => {
     return data.data
   }
 
-  async function sendEmailCode(payload: { email: string }) {
+  async function sendEmailCode(payload: { email: string; purpose?: 'login' | 'reset' }) {
     const { data } = await sendEmailCodeApi(payload)
+    return data.data
+  }
+
+  async function resetPassword(payload: { email: string; code: string; new_password: string }) {
+    const { data } = await resetPasswordApi(payload)
+    return data.data
+  }
+
+  async function resetPasswordByPhone(payload: {
+    phone: string
+    code: string
+    new_password: string
+  }) {
+    const { data } = await resetPasswordByPhoneApi(payload)
     return data.data
   }
 
@@ -71,7 +87,7 @@ export const useAuthStore = defineStore('auth', () => {
     return data.data
   }
 
-  async function sendSmsCode(payload: { phone: string }) {
+  async function sendSmsCode(payload: { phone: string; purpose?: 'login' | 'reset' }) {
     const { data } = await sendSmsCodeApi(payload)
     return data.data
   }
@@ -143,6 +159,8 @@ export const useAuthStore = defineStore('auth', () => {
     loginByPhone,
     sendEmailCode,
     loginByEmailCode,
+    resetPassword,
+    resetPasswordByPhone,
     sendSmsCode,
     loginBySmsCode,
     fetchMe,
