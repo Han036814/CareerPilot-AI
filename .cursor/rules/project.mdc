@@ -1,0 +1,33 @@
+---
+description: CareerPilot AI 全局约束
+globs: ["frontend/src/**/*.{vue,ts}", "backend/app/**/*.py"]
+alwaysApply: true
+---
+
+# 技术栈
+前端 Vue 3.5 + TS + Vite 8 + Element Plus + Pinia + vue-router 5 + ECharts 6（frontend/）
+后端 FastAPI + SQLAlchemy（backend/app，约 94 个 py），另有 database/
+
+# 硬约束
+- 不引入新依赖、不新增 UI 库、不改 Element Plus 默认主题
+- 复用 frontend/src/styles/modao/app.css 既有类（card / kpi / grid / badge / funnel-row / list-row / empty），不新造设计语言
+- 所有请求走 utils/request.ts 封装，不直接用 axios
+- 页面取数用 Promise.allSettled，单接口失败不阻断整页，对应区块显示空态
+- 禁止假数据：写死的趋势数组、带 * 0.4 之类推算值一律不用，缺数据显示空态
+- 不重命名现有变量/文件，不顺手重构无关模块
+- 不改已有路由 path 与 name（现有 30 条），新增按 kebab-case
+
+# 指标口径（关键）
+- /api/v1/analytics/overview = 全量累计
+- /api/v1/analytics/trends = 近 30 天（默认 today-29 ~ today），内含真实 funnel 四档
+- 两者同屏出现必须标注时间口径
+
+# 交互
+- 不做"可点击但不落库"的假交互（如待办勾选），状态一律由数据推导
+- 破坏性操作（删除/发布/批量更新）先说明影响范围再执行
+
+# 每次改动必须交付
+1. 改动文件清单
+2. 每个区块的数据来源
+3. 1440 / 1024 / 768 三档布局表现
+4. 单接口失败时的降级表现

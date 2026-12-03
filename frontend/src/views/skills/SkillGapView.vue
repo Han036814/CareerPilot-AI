@@ -1,14 +1,16 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { onActivated, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { createGapAnalysisApi, type GapAnalysisOut, type PrioritizedSkill } from '@/api/skill'
 import { listResumesApi, type ResumeListItem } from '@/api/resume'
 import { listJobsApi, type JobItem } from '@/api/job'
 import { createPathApi } from '@/api/learning'
+import { useTaskBadgeStore } from '@/stores/taskBadge'
 
 const route = useRoute()
 const router = useRouter()
+const taskBadge = useTaskBadgeStore()
 const loading = ref(false)
 const initFailed = ref(false)
 const resumes = ref<ResumeListItem[]>([])
@@ -100,9 +102,14 @@ async function analyze() {
       match_id: route.query.matchId ? Number(route.query.matchId) : undefined,
     })
     analysis.value = data.data
+    if (route.name !== 'skills-gap') {
+      taskBadge.markDone('skills')
+    }
   } catch (err: unknown) {
     analysis.value = null
-    ElMessage.error(errDetail(err, '差距分析失败，请稍后重试'))
+    if (route.name === 'skills-gap') {
+      ElMessage.error(errDetail(err, '差距分析失败，请稍后重试'))
+    }
   } finally {
     loading.value = false
   }
@@ -124,7 +131,12 @@ async function createPath() {
   }
 }
 
+onActivated(() => {
+  taskBadge.clear('skills')
+})
+
 onMounted(() => {
+  taskBadge.clear('skills')
   media = window.matchMedia('(max-width: 900px)')
   onMediaChange(media)
   media.addEventListener('change', onMediaChange)

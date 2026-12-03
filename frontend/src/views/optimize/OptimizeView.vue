@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onActivated, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { listResumesApi, type ResumeListItem, type ResumeStructuredContent } from '@/api/resume'
@@ -14,12 +14,16 @@ import {
   type SectionSuggestion,
 } from '@/api/optimization'
 import { useMembershipStore } from '@/stores/membership'
+import { useTaskBadgeStore } from '@/stores/taskBadge'
+
+defineOptions({ name: 'OptimizeView' })
 
 type Decision = 'adopt' | 'ignore' | 'pending'
 
 const route = useRoute()
 const router = useRouter()
 const membership = useMembershipStore()
+const taskBadge = useTaskBadgeStore()
 
 const loading = ref(false)
 const working = ref(false)
@@ -248,11 +252,17 @@ async function generate() {
     decisions.value = next
     void membership.refresh()
     const isLlm = data.data.method === 'llm-optimize-v1'
-    ElMessage.success(isLlm ? '已生成优化草案' : '已生成规则化优化草案')
+    if (route.name === 'optimize') {
+      ElMessage.success(isLlm ? '已生成优化草案' : '已生成规则化优化草案')
+    } else {
+      taskBadge.markDone('optimize')
+    }
   } catch (err: unknown) {
     const detail = (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail
     genError.value = typeof detail === 'string' ? detail : '生成失败'
-    ElMessage.error(genError.value)
+    if (route.name === 'optimize') {
+      ElMessage.error(genError.value)
+    }
   } finally {
     working.value = false
   }
@@ -336,7 +346,39 @@ async function loadLatestOptimization() {
   }
 }
 
+function syncQueryFromRoute() {
+  const q = route.query
+  if (q.resumeId != null && q.resumeId !== '') {
+    const id = Number(q.resumeId)
+    if (Number.isFinite(id)) resumeId.value = id
+  }
+  if (q.jobId != null && q.jobId !== '') {
+    const id = Number(q.jobId)
+    if (Number.isFinite(id)) jobId.value = id
+  }
+  if (q.matchId != null && q.matchId !== '') {
+    const id = Number(q.matchId)
+    if (Number.isFinite(id)) matchId.value = id
+  }
+  if (q.focus != null && String(q.focus).trim()) {
+    focusCleared.value = false
+  }
+}
+
+watch(
+  () => route.query,
+  () => {
+    syncQueryFromRoute()
+  },
+  { deep: true },
+)
+
+onActivated(() => {
+  taskBadge.clear('optimize')
+})
+
 onMounted(async () => {
+  syncQueryFromRoute()
   await Promise.all([loadOptions(), membership.ensure()])
   await loadLatestOptimization()
 })

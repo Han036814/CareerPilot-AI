@@ -1,8 +1,10 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { getMatchApi, type MatchDetail } from '@/api/matching'
+
+defineOptions({ name: 'MatchReportView' })
 
 const route = useRoute()
 const router = useRouter()
@@ -73,6 +75,14 @@ async function load() {
     loading.value = false
   }
 }
+
+watch(
+  () => Number(route.params.id),
+  (id, prev) => {
+    if (!Number.isFinite(id) || id <= 0 || id === prev) return
+    void load()
+  },
+)
 
 onMounted(load)
 </script>

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onActivated, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
@@ -15,6 +15,7 @@ import { useBehaviorMonitor } from '@/composables/useBehaviorMonitor'
 import { useCamera } from '@/composables/useCamera'
 import { useSpeechInput } from '@/composables/useSpeechInput'
 import { questionSourceLabel, statusLabel } from '@/utils/interviewLabels'
+import { useTaskBadgeStore } from '@/stores/taskBadge'
 
 type BehaviorMetric = Omit<BehaviorQuestionMetric, 'index'>
 
@@ -26,8 +27,11 @@ const BEHAVIOR_RULES = [
   '减少机械感：不要全程保持同一姿势与同一音调',
 ] as const
 
+defineOptions({ name: 'InterviewSessionView' })
+
 const route = useRoute()
 const router = useRouter()
+const taskBadge = useTaskBadgeStore()
 const loading = ref(false)
 const submitting = ref(false)
 const detail = ref<InterviewDetail | null>(null)
@@ -208,19 +212,28 @@ async function submit() {
     }
   }
   submitting.value = true
-  ElMessage.info({
-    message: '已提交，正在生成评分，约需 10–40 秒，请勿离开页面',
-    duration: 6000,
-  })
+  const stillOnSession = () => route.name === 'interview-session'
+  if (stillOnSession()) {
+    ElMessage.info({
+      message: '已提交，正在生成评分，约需 10–40 秒，请勿离开页面',
+      duration: 6000,
+    })
+  }
   try {
     await saveAnswer()
     const behavior = buildBehaviorPayload()
     const { data } = await submitInterviewApi(Number(route.params.id), behavior)
     detail.value = data.data
-    ElMessage.success('已提交，正在生成评分与扣分说明')
-    router.push(`/interview/${data.data.id}/report`)
+    if (stillOnSession()) {
+      ElMessage.success('已提交，正在生成评分与扣分说明')
+      router.push(`/interview/${data.data.id}/report`)
+    } else {
+      taskBadge.markDone('interview')
+    }
   } catch {
-    ElMessage.error('提交失败，请重试')
+    if (stillOnSession()) {
+      ElMessage.error('提交失败，请重试')
+    }
   } finally {
     submitting.value = false
   }
@@ -241,6 +254,20 @@ watch(currentIdx, (_newIdx, oldIdx) => {
     }
   }
   resetStats()
+})
+
+watch(
+  () => Number(route.params.id),
+  (id, prev) => {
+    if (!Number.isFinite(id) || id <= 0 || id === prev) return
+    currentIdx.value = 0
+    answer.value = ''
+    void load()
+  },
+)
+
+onActivated(() => {
+  taskBadge.clear('interview')
 })
 
 onMounted(load)

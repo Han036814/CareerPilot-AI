@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { onActivated, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
@@ -10,6 +10,9 @@ import {
   type LearningPathDetail,
   type LearningTask,
 } from '@/api/learning'
+import { useTaskBadgeStore } from '@/stores/taskBadge'
+
+defineOptions({ name: 'LearningPathDetailView' })
 
 function pathStatusLabel(status?: string | null) {
   const map: Record<string, string> = {
@@ -75,6 +78,7 @@ function errDetail(err: unknown, fallback: string) {
 
 const route = useRoute()
 const router = useRouter()
+const taskBadge = useTaskBadgeStore()
 const loading = ref(false)
 const loadError = ref<'not_found' | 'failed' | null>(null)
 const isNarrow = ref(false)
@@ -139,13 +143,31 @@ async function replan() {
   try {
     const { data } = await replanPathApi(Number(route.params.id))
     detail.value = data.data
-    ElMessage.success('已重新规划，进度已重算')
+    if (route.name === 'learning-detail') {
+      ElMessage.success('已重新规划，进度已重算')
+    } else {
+      taskBadge.markDone('learning')
+    }
   } catch (err: unknown) {
-    ElMessage.error(errDetail(err, '重新规划失败'))
+    if (route.name === 'learning-detail') {
+      ElMessage.error(errDetail(err, '重新规划失败'))
+    }
   } finally {
     loading.value = false
   }
 }
+
+watch(
+  () => Number(route.params.id),
+  (id, prev) => {
+    if (!Number.isFinite(id) || id <= 0 || id === prev) return
+    void load()
+  },
+)
+
+onActivated(() => {
+  taskBadge.clear('learning')
+})
 
 onMounted(() => {
   media = window.matchMedia('(max-width: 900px)')

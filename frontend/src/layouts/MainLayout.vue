@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessageBox } from 'element-plus'
 import { useAuthStore } from '@/stores/auth'
 import { useMembershipStore } from '@/stores/membership'
+import { useTaskBadgeStore } from '@/stores/taskBadge'
 import { analyticsOverviewApi } from '@/api/analytics'
 import { listApplicationsApi } from '@/api/application'
 import { listInterviewsApi } from '@/api/interview'
@@ -13,8 +14,33 @@ import { apiOk } from '@/utils/health'
 
 const auth = useAuthStore()
 const membership = useMembershipStore()
+const taskBadge = useTaskBadgeStore()
 const route = useRoute()
 const router = useRouter()
+
+const TASK_BADGE_NAV_KEYS = new Set([
+  'analysis',
+  'optimize',
+  'match',
+  'interview',
+  'skills',
+  'learning',
+  'advisor',
+])
+
+/** Keep-alive 白名单：仅缓存「结果型」页面，列表页每次进入拉最新数据 */
+const cachedViewNames = [
+  'AnalysisView',
+  'OptimizeView',
+  'MatchView',
+  'MatchReportView',
+  'InterviewSessionView',
+  'AdvisorView',
+  'SkillsView',
+  'LearningPathDetailView',
+  'ProfileView',
+]
+
 const mobileOpen = ref(false)
 const cmdkOpen = ref(false)
 const cmdkQuery = ref('')
@@ -70,6 +96,7 @@ const navGroups: { group: string; items: NavItem[] }[] = [
       { key: 'analysis', label: 'AI 简历分析', path: '/analysis', icon: 'spark' },
       { key: 'optimize', label: 'AI 简历优化', path: '/optimize', icon: 'wand', tag: 'AI', tagClass: 'tag-soft' },
       { key: 'interview', label: 'AI 模拟面试', path: '/interview', icon: 'mic' },
+      { key: 'advisor', label: 'AI 求职顾问', path: '/advisor', icon: 'chat', tag: 'Beta', tagClass: 'tag-amber' },
     ],
   },
   {
@@ -85,7 +112,6 @@ const navGroups: { group: string; items: NavItem[] }[] = [
     items: [
       { key: 'skills', label: '技能发展', path: '/skills', icon: 'radar' },
       { key: 'learning', label: '学习路线', path: '/learning', icon: 'book' },
-      { key: 'advisor', label: 'AI 求职顾问', path: '/advisor', icon: 'chat', tag: 'Beta', tagClass: 'tag-amber' },
       { key: 'analytics', label: '求职数据', path: '/analytics', icon: 'chart' },
     ],
   },
@@ -334,7 +360,17 @@ async function onLogout() {
   }
 }
 
+function badgeKeyForPath(path: string): string | null {
+  const hit = flatNav.value.find(
+    (i) =>
+      TASK_BADGE_NAV_KEYS.has(i.key) && (path === i.path || path.startsWith(`${i.path}/`)),
+  )
+  return hit?.key ?? null
+}
+
 function go(path: string) {
+  const badgeKey = badgeKeyForPath(path)
+  if (badgeKey) taskBadge.clear(badgeKey)
   mobileOpen.value = false
   cmdkOpen.value = false
   notifyOpen.value = false
@@ -447,7 +483,14 @@ onUnmounted(() => {
             @click.prevent="go(item.path)"
           >
             <span class="nav-ico" v-html="navIcon(item.icon)" />
-            <span class="nav-label">{{ item.label }}</span>
+            <span class="nav-label">
+              {{ item.label }}
+              <i
+                v-if="taskBadge.has(item.key)"
+                class="nav-task-dot"
+                aria-label="有已完成任务"
+              />
+            </span>
             <span v-if="item.tag" class="tag" :class="item.tagClass">{{ item.tag }}</span>
           </a>
         </div>
@@ -521,7 +564,11 @@ onUnmounted(() => {
       </header>
 
       <main class="page">
-        <router-view />
+        <router-view v-slot="{ Component }">
+          <keep-alive :include="cachedViewNames">
+            <component :is="Component" />
+          </keep-alive>
+        </router-view>
       </main>
     </div>
 
@@ -626,6 +673,19 @@ onUnmounted(() => {
 .nav-ico :deep(svg) {
   width: 16px;
   height: 16px;
+}
+.nav-label {
+  position: relative;
+}
+.nav-task-dot {
+  position: absolute;
+  top: -1px;
+  right: -9px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #ff4d4f;
+  pointer-events: none;
 }
 .cmdk-scrim,
 .drawer-scrim,

@@ -1,13 +1,17 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onActivated, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { listResumesApi, type ResumeListItem } from '@/api/resume'
 import { listJobsApi, type JobItem } from '@/api/job'
 import { createMatchApi } from '@/api/matching'
+import { useTaskBadgeStore } from '@/stores/taskBadge'
+
+defineOptions({ name: 'MatchView' })
 
 const route = useRoute()
 const router = useRouter()
+const taskBadge = useTaskBadgeStore()
 const loading = ref(false)
 const loadFailed = ref(false)
 const matching = ref(false)
@@ -79,14 +83,38 @@ async function runMatch() {
   try {
     const { data } = await createMatchApi({ resume_id: resumeId.value, job_id: jobId.value })
     const row = data.data
-    ElMessage.success(`匹配完成 · ${row.total_score} 分（${row.algorithm_version}）`)
-    router.push(`/match/${row.id}`)
+    if (route.name === 'match') {
+      ElMessage.success(`匹配完成 · ${row.total_score} 分（${row.algorithm_version}）`)
+      router.push(`/match/${row.id}`)
+    } else {
+      taskBadge.markDone('match')
+    }
   } catch (err: unknown) {
-    ElMessage.error(errDetail(err, '匹配失败'))
+    if (route.name === 'match') {
+      ElMessage.error(errDetail(err, '匹配失败'))
+    }
   } finally {
     matching.value = false
   }
 }
+
+watch(
+  () => [route.query.resumeId, route.query.jobId] as const,
+  ([rid, jid]) => {
+    if (rid != null && rid !== '') {
+      const id = Number(rid)
+      if (Number.isFinite(id)) resumeId.value = id
+    }
+    if (jid != null && jid !== '') {
+      const id = Number(jid)
+      if (Number.isFinite(id)) jobId.value = id
+    }
+  },
+)
+
+onActivated(() => {
+  taskBadge.clear('match')
+})
 
 onMounted(load)
 </script>

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, onMounted, onUnmounted, ref } from 'vue'
+import { nextTick, onActivated, onBeforeUnmount, onMounted, onUnmounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import * as echarts from 'echarts'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -14,6 +14,11 @@ import {
   type SkillOverview,
 } from '@/api/skill'
 import { listResumesApi, type ResumeListItem } from '@/api/resume'
+import { useTaskBadgeStore } from '@/stores/taskBadge'
+
+defineOptions({ name: 'SkillsView' })
+
+const taskBadge = useTaskBadgeStore()
 
 const CATEGORY_OPTIONS = [
   { value: 'programming_language', label: '编程语言' },
@@ -209,7 +214,12 @@ async function remove(row: SkillItem) {
   }
 }
 
+onActivated(() => {
+  taskBadge.clear('skills')
+})
+
 onMounted(() => {
+  taskBadge.clear('skills')
   media = window.matchMedia('(max-width: 900px)')
   onMediaChange(media)
   media.addEventListener('change', onMediaChange)

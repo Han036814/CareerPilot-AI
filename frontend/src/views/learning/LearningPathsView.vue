@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { computed, onActivated, onBeforeUnmount, onMounted, ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { createPathApi, deletePathApi, listPathsApi, type LearningPath } from '@/api/learning'
 import { listResumesApi, type ResumeListItem } from '@/api/resume'
 import { listJobsApi, type JobItem } from '@/api/job'
+import { useTaskBadgeStore } from '@/stores/taskBadge'
 
 function pathStatusLabel(status?: string | null) {
   const map: Record<string, string> = {
@@ -52,7 +53,9 @@ function errDetail(err: unknown, fallback: string) {
   return typeof detail === 'string' ? detail : fallback
 }
 
+const route = useRoute()
 const router = useRouter()
+const taskBadge = useTaskBadgeStore()
 const loading = ref(false)
 const loadFailed = ref(false)
 const isNarrow = ref(false)
@@ -117,11 +120,17 @@ async function create() {
       daily_minutes: form.value.daily_minutes,
       intensity: form.value.intensity,
     })
-    ElMessage.success('已生成学习路线')
     dialog.value = false
-    router.push(`/learning/${data.data.id}`)
+    if (route.name === 'learning') {
+      ElMessage.success('已生成学习路线')
+      router.push(`/learning/${data.data.id}`)
+    } else {
+      taskBadge.markDone('learning')
+    }
   } catch (err: unknown) {
-    ElMessage.error(errDetail(err, '创建失败'))
+    if (route.name === 'learning') {
+      ElMessage.error(errDetail(err, '创建失败'))
+    }
   }
 }
 
@@ -140,7 +149,12 @@ async function remove(row: LearningPath) {
   }
 }
 
+onActivated(() => {
+  taskBadge.clear('learning')
+})
+
 onMounted(() => {
+  taskBadge.clear('learning')
   media = window.matchMedia('(max-width: 900px)')
   onMediaChange(media)
   media.addEventListener('change', onMediaChange)

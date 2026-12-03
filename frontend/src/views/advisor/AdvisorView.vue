@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onActivated, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useAuthStore } from '@/stores/auth'
+import { useTaskBadgeStore } from '@/stores/taskBadge'
 import {
   advisorStatusApi,
   createConversationApi,
@@ -15,6 +16,8 @@ import {
   type AdvisorStatus,
   type ConversationItem,
 } from '@/api/advisor'
+
+defineOptions({ name: 'AdvisorView' })
 
 type AdvisorStatusView = AdvisorStatus & { disclaimer?: string | null }
 
@@ -75,6 +78,7 @@ function lastUserContentBefore(messages: AdvisorMessage[], errorId: number) {
 
 const auth = useAuthStore()
 const route = useRoute()
+const taskBadge = useTaskBadgeStore()
 const status = ref<AdvisorStatusView | null>(null)
 const conversations = ref<ConversationItem[]>([])
 const activeId = ref<number | null>(null)
@@ -231,8 +235,13 @@ async function send(text?: string) {
     await sendAdvisorMessageApi(activeId.value, content)
     await loadMessages()
     await loadConversations()
+    if (route.name !== 'advisor') {
+      taskBadge.markDone('advisor')
+    }
   } catch (err: unknown) {
-    ElMessage.error(errDetail(err, '发送失败，请稍后重试'))
+    if (route.name === 'advisor') {
+      ElMessage.error(errDetail(err, '发送失败，请稍后重试'))
+    }
     await loadMessages()
   } finally {
     sending.value = false
@@ -264,15 +273,33 @@ watch(activeId, () => {
   void loadMessages()
 })
 
+let lastAppliedPreset = ''
+
+async function applyPresetQuery() {
+  const preset = String(route.query.q || '').trim()
+  if (!preset || preset === lastAppliedPreset) return
+  lastAppliedPreset = preset
+  input.value = preset
+  await send(preset)
+}
+
+watch(
+  () => String(route.query.q || '').trim(),
+  () => {
+    void applyPresetQuery()
+  },
+)
+
+onActivated(async () => {
+  taskBadge.clear('advisor')
+  await loadMessages()
+})
+
 onMounted(async () => {
   await loadStatus()
   await loadConversations()
   await loadMessages()
-  const preset = String(route.query.q || '').trim()
-  if (preset) {
-    input.value = preset
-    await send(preset)
-  }
+  await applyPresetQuery()
 })
 </script>
 

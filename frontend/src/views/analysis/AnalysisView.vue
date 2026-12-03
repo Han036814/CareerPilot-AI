@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onActivated, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import ScoreRing from '@/components/ui/ScoreRing.vue'
@@ -10,6 +10,9 @@ import {
   type AIAnalyzeStatus,
   type ResumeListItem,
 } from '@/api/resume'
+import { useTaskBadgeStore } from '@/stores/taskBadge'
+
+defineOptions({ name: 'AnalysisView' })
 
 interface AnalyzeReport {
   completeness_score?: number
@@ -27,6 +30,7 @@ interface AnalyzeReport {
 
 const route = useRoute()
 const router = useRouter()
+const taskBadge = useTaskBadgeStore()
 const status = ref<AIAnalyzeStatus | null>(null)
 const resumes = ref<ResumeListItem[]>([])
 const selected = ref<number | undefined>(
@@ -161,6 +165,10 @@ async function load() {
   }
 }
 
+function isOnAnalysisPage() {
+  return route.name === 'analysis'
+}
+
 async function tryAnalyze() {
   if (!selected.value) {
     ElMessage.warning('请先选择一份简历')
@@ -172,18 +180,40 @@ async function tryAnalyze() {
   try {
     const { data } = await analyzeResumeApi(selected.value)
     report.value = data.data as AnalyzeReport
-    ElMessage.success(data.message || '分析完成')
+    if (isOnAnalysisPage()) {
+      ElMessage.success(data.message || '分析完成')
+    } else {
+      taskBadge.markDone('analysis')
+    }
   } catch (err: unknown) {
     const msg =
       (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail ||
       status.value?.message ||
       '分析失败'
     analyzeError.value = typeof msg === 'string' ? msg : '分析失败'
-    ElMessage.error(analyzeError.value)
+    if (isOnAnalysisPage()) {
+      ElMessage.error(analyzeError.value)
+    }
   } finally {
     analyzing.value = false
   }
 }
+
+watch(
+  () => route.query.resumeId,
+  (v) => {
+    if (v == null || v === '') return
+    const id = Number(v)
+    if (!Number.isFinite(id) || id === selected.value) return
+    selected.value = id
+    report.value = null
+    analyzeError.value = ''
+  },
+)
+
+onActivated(() => {
+  taskBadge.clear('analysis')
+})
 
 onMounted(load)
 </script>
