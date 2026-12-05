@@ -6,6 +6,7 @@ from app.core.database import get_db
 from app.core.security import decode_access_token
 from app.models.user import User
 from app.repositories.user_repository import UserRepository
+from app.services.usage import count_monthly_ai_usage, resolve_user_quota
 
 
 bearer_scheme = HTTPBearer(auto_error=False)
@@ -50,5 +51,22 @@ def get_current_admin(user: User = Depends(get_current_user)) -> User:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="需要管理员权限",
+        )
+    return user
+
+
+def require_ai_quota(
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> User:
+    """Block non-admin users when monthly AI usage reaches plan quota."""
+    if user.role == "admin":
+        return user
+    used = count_monthly_ai_usage(db, user.id)
+    quota = resolve_user_quota(db, user.id)
+    if used >= quota:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=f"本月 AI 额度已用完（{used}/{quota}），升级 VIP 会员解锁更多次数",
         )
     return user

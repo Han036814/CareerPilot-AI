@@ -144,11 +144,17 @@ class InterviewEvaluator:
         questions: list[dict[str, Any]] | None = None,
         behavior: Any = None,
         expression: Any = None,
+        usage_meta: dict | None = None,
     ) -> dict:
         qs = questions or []
         if self.provider.is_configured():
             try:
-                return self._evaluate_llm(qs, behavior=behavior, expression=expression)
+                return self._evaluate_llm(
+                    qs,
+                    behavior=behavior,
+                    expression=expression,
+                    usage_meta=usage_meta,
+                )
             except Exception as exc:  # noqa: BLE001
                 logger.warning("LLM interview evaluation failed: %s", exc)
                 if not settings.llm_fallback_to_rules:
@@ -173,6 +179,7 @@ class InterviewEvaluator:
         questions: list[dict[str, Any]],
         behavior: Any = None,
         expression: Any = None,
+        usage_meta: dict | None = None,
     ) -> dict:
         compact = []
         for i, q in enumerate(questions, start=1):
@@ -219,6 +226,7 @@ suggestions(字符串数组，最多6条)。
             ],
             temperature=0.2,
             max_tokens=2200,
+            usage_meta=usage_meta,
         )
         parsed = extract_json_object(result["content"])
         try:

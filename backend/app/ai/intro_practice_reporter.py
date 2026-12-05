@@ -256,6 +256,7 @@ class IntroPracticeReporter:
         behavior_bundle: dict[str, Any] | None,
         resume_info: dict[str, Any],
         job_info: dict[str, Any],
+        usage_meta: dict[str, Any] | None = None,
     ) -> IntroPracticeReport:
         self.require_configured()
         behavior_events = []
@@ -318,6 +319,7 @@ action_plan[]（最多6条可执行下一步）。
                 temperature=0.2,
                 max_tokens=3200,
                 response_format={"type": "json_object"},
+                usage_meta=usage_meta,
             )
         except LLMNotConfiguredError as exc:
             raise HTTPException(status_code=503, detail=exc.message) from exc

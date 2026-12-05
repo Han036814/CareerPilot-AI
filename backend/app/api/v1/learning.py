@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.core.deps import get_current_user
+from app.core.deps import get_current_user, require_ai_quota
 from app.models.user import User
 from app.schemas.common import ApiResponse, MessageResponse
 from app.schemas.learning import (
@@ -204,7 +204,7 @@ def list_paths(
 def create_path(
     payload: LearningPathCreate,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_ai_quota),
 ):
     data = LearningService(db).create_path(current_user, payload)
     return ApiResponse(data=data, message=data.disclaimer)
@@ -273,7 +273,7 @@ def complete_path(
 def replan_path(
     path_id: int,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_ai_quota),
 ):
     data = LearningService(db).replan_path(current_user, path_id)
     return ApiResponse(data=data, message="已按规则重新规划（进度已重算）")

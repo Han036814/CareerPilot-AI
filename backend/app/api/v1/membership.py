@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.core.deps import get_current_user
-from app.models.admin import AiUsageLog, MembershipPlan, UserSubscription
+from app.models.admin import MembershipPlan, UserSubscription
 from app.models.application import JobApplication
 from app.models.interview import MockInterview
 from app.models.job import JobMatchRecord, JobPosition
@@ -17,6 +17,7 @@ from app.models.resume import Resume
 from app.models.skill import UserSkill
 from app.models.user import User
 from app.schemas.common import ApiResponse
+from app.services.usage import count_monthly_ai_usage, resolve_effective_plan_code, resolve_user_quota
 
 router = APIRouter()
 
@@ -164,16 +165,24 @@ def _build_overview(db: Session, user: User) -> MembershipOverview:
     sub = _get_or_create_sub(db, user.id)
     uid = user.id
 
-    ai_used = db.query(AiUsageLog).filter(AiUsageLog.user_id == uid).count()
-    current_code = _normalize_plan_code(sub.plan_code)
-    if sub.plan_code != current_code:
-        sub.plan_code = current_code
+    # Monthly count — same口径 as require_ai_quota.
+    ai_used = count_monthly_ai_usage(db, uid)
+    stored_code = _normalize_plan_code(sub.plan_code)
+    if sub.plan_code != stored_code:
+        sub.plan_code = stored_code
         db.add(sub)
         db.commit()
         db.refresh(sub)
+    # Display plan_code from subscription; quota uses effective (pro expiry → free).
+    current_code = stored_code
+    effective_code = resolve_effective_plan_code(db, uid)
+    quota_total = resolve_user_quota(db, uid)
     plan = _plan_row(db, current_code) or _plan_row(db, "free")
-    quota_total = plan.quota if plan else 60
+    effective_plan = _plan_row(db, effective_code) or plan
     plan_name = plan.name if plan else "免费版"
+    if effective_code != current_code and effective_plan:
+        # Keep stored plan name; quota already reflects free fallback.
+        pass
 
     usage = {
         "resumes": db.query(Resume).filter(Resume.user_id == uid, Resume.is_deleted == 0).count(),
@@ -196,6 +205,7 @@ def _build_overview(db: Session, user: User) -> MembershipOverview:
             or 0
         ),
         "ai_used": ai_used,
+        "ai_used_month": ai_used,
         "ai_total": quota_total,
         "used": ai_used,
         "total": quota_total,

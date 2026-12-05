@@ -1,5 +1,5 @@
 import axios, { type AxiosError, type InternalAxiosRequestConfig } from 'axios'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { markApiResult } from '@/utils/health'
 import { clearToken, getToken } from '@/utils/storage'
 import router from '@/router'
@@ -14,6 +14,8 @@ const request = axios.create({
   baseURL: '/',
   timeout: 75000,
 })
+
+let quotaPromptOpen = false
 
 request.interceptors.request.use((config: InternalAxiosRequestConfig) => {
   const token = getToken()
@@ -53,6 +55,22 @@ request.interceptors.response.use(
             ? { portal: 'admin', redirect: fullPath }
             : { redirect: fullPath },
         })
+      }
+    } else if (status === 403 && typeof message === 'string' && message.includes('额度')) {
+      if (!quotaPromptOpen && router.currentRoute.value.path !== '/membership') {
+        quotaPromptOpen = true
+        ElMessageBox.confirm(message, 'AI 额度不足', {
+          confirmButtonText: '前往会员中心升级',
+          cancelButtonText: '取消',
+          type: 'warning',
+        })
+          .then(() => {
+            router.push('/membership')
+          })
+          .catch(() => undefined)
+          .finally(() => {
+            quotaPromptOpen = false
+          })
       }
     } else if (status !== 422) {
       ElMessage.error(message)

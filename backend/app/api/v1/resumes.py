@@ -4,7 +4,7 @@ from sqlalchemy.orm import Session
 
 from app.ai import ResumeAnalyzer
 from app.core.database import get_db
-from app.core.deps import get_current_user
+from app.core.deps import get_current_user, require_ai_quota
 from app.models.user import User
 from app.schemas.common import ApiResponse, MessageResponse
 from app.schemas.resume import (
@@ -164,7 +164,7 @@ def restore_version(
 def analyze_resume(
     resume_id: int,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_ai_quota),
 ):
     data = ResumeService(db).ai_analyze(current_user, resume_id)
     provider = str((data or {}).get("provider") or "")

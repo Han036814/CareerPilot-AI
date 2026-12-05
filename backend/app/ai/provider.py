@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import time
 from typing import Any
 
 import httpx
@@ -50,7 +51,12 @@ class EnvLLMProvider(BaseLLMProvider):
                 {"role": "system", "content": system},
                 {"role": "user", "content": prompt},
             ]
-        result = self.chat(messages=messages, temperature=kwargs.get("temperature", 0.3), max_tokens=kwargs.get("max_tokens", 2048))
+        result = self.chat(
+            messages=messages,
+            temperature=kwargs.get("temperature", 0.3),
+            max_tokens=kwargs.get("max_tokens", 2048),
+            usage_meta=kwargs.get("usage_meta"),
+        )
         return result["content"]
 
     def chat(
@@ -60,10 +66,58 @@ class EnvLLMProvider(BaseLLMProvider):
         temperature: float = 0.3,
         max_tokens: int = 2048,
         response_format: dict[str, Any] | None = None,
+        usage_meta: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         if not self.is_configured():
             raise LLMNotConfiguredError()
 
+        started = time.perf_counter()
+        model_name = self.model
+        try:
+            result = self._chat_remote(
+                messages=messages,
+                temperature=temperature,
+                max_tokens=max_tokens,
+                response_format=response_format,
+            )
+            self._record_usage(
+                usage_meta,
+                model=str(result.get("model") or model_name),
+                tokens=int(result.get("token_usage") or 0),
+                latency_ms=int((time.perf_counter() - started) * 1000),
+                status="成功",
+            )
+            return result
+        except LLMNotConfiguredError:
+            # No cloud call; do not bill.
+            raise
+        except LLMCallError:
+            self._record_usage(
+                usage_meta,
+                model=model_name,
+                tokens=0,
+                latency_ms=int((time.perf_counter() - started) * 1000),
+                status="失败",
+            )
+            raise
+        except Exception:
+            self._record_usage(
+                usage_meta,
+                model=model_name,
+                tokens=0,
+                latency_ms=int((time.perf_counter() - started) * 1000),
+                status="失败",
+            )
+            raise
+
+    def _chat_remote(
+        self,
+        *,
+        messages: list[dict[str, str]],
+        temperature: float,
+        max_tokens: int,
+        response_format: dict[str, Any] | None,
+    ) -> dict[str, Any]:
         url = f"{self.base_url}/chat/completions"
         headers = {
             "Authorization": f"Bearer {settings.llm_api_key.strip()}",
@@ -119,6 +173,35 @@ class EnvLLMProvider(BaseLLMProvider):
             "token_usage": tokens,
             "raw": data,
         }
+
+    @staticmethod
+    def _record_usage(
+        usage_meta: dict[str, Any] | None,
+        *,
+        model: str,
+        tokens: int,
+        latency_ms: int,
+        status: str,
+    ) -> None:
+        if not usage_meta:
+            return
+        try:
+            user_id = usage_meta.get("user_id")
+            feature = str(usage_meta.get("feature") or "unknown")
+            if user_id is None:
+                return
+            from app.services.usage import record_ai_usage
+
+            record_ai_usage(
+                user_id=int(user_id),
+                feature=feature,
+                model=model,
+                tokens=tokens,
+                latency_ms=latency_ms,
+                status=status,
+            )
+        except Exception:  # noqa: BLE001
+            logger.warning("usage_meta recording wrapper failed", exc_info=True)
 
 
 def _short_error(text: str) -> str:

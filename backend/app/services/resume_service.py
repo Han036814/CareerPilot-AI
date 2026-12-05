@@ -335,12 +335,15 @@ class ResumeService:
         resume = self._owned(resume_id, user.id)
         from app.ai.schemas import ResumeAnalysisRequest
 
+        from app.services.usage import make_usage_meta
+
         result = ResumeAnalyzer().analyze(
             ResumeAnalysisRequest(
                 resume_id=resume.id,
                 raw_text=resume.raw_text or "",
                 structured_json=resume.structured_json or "",
-            )
+            ),
+            usage_meta=make_usage_meta(user.id, "resume_analyze"),
         )
         return result.model_dump()
 

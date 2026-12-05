@@ -377,6 +377,7 @@ class IntroPracticeService:
                 behavior_bundle=behavior_bundle,
                 resume_info=resume_info,
                 job_info=job_info,
+                usage_meta={"user_id": user.id, "feature": "intro_analyze"},
             )
             row.report_json = json.dumps(report.model_dump(), ensure_ascii=False)
             row.status = "analyzed"
@@ -467,6 +468,7 @@ class IntroPracticeService:
                 target_duration_ms=target,
                 report=report_obj,
                 llm_semantic=llm_semantic,
+                usage_meta={"user_id": user.id, "feature": "intro_score"},
             )
             row.score_json = json.dumps(score.model_dump(), ensure_ascii=False)
             row.status = "analyzed"
@@ -695,7 +697,10 @@ class IntroPracticeService:
 
             try:
                 convert_to_wav_16k_mono(src_path, wav_path)
-                asr = transcribe_wav_file(wav_path)
+                asr = transcribe_wav_file(
+                    wav_path,
+                    usage_meta={"user_id": user.id, "feature": "asr"},
+                )
             except AsrError as exc:
                 # Do not write fake transcript / expression on failure.
                 row.status = "failed"

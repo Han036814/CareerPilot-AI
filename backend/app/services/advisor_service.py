@@ -87,7 +87,12 @@ class AdvisorService:
         }
 
         try:
-            reply = self.advisor.chat(content, context=context, history=history)
+            reply = self.advisor.chat(
+                content,
+                context=context,
+                history=history,
+                usage_meta={"user_id": user.id, "feature": "advisor_chat"},
+            )
             assistant = AdvisorMessage(
                 conversation_id=row.id,
                 user_id=user.id,

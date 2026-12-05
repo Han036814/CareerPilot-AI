@@ -282,7 +282,10 @@ class InterviewService:
 
             try:
                 convert_to_wav_16k_mono(src_path, wav_path)
-                asr = transcribe_wav_file(wav_path)
+                asr = transcribe_wav_file(
+                    wav_path,
+                    usage_meta={"user_id": user.id, "feature": "asr"},
+                )
             except AsrError as exc:
                 # Do not overwrite existing answer_text on ASR failure.
                 raise asr_error_to_http(exc) from exc
@@ -356,6 +359,7 @@ class InterviewService:
             payload,
             behavior=behavior_agg,
             expression=expression,
+            usage_meta={"user_id": user.id, "feature": "interview_evaluate"},
         )
         row.evaluation_status = evaluation.get("evaluation_status", "rule_evaluated")
         row.evaluation_json = json.dumps(evaluation, ensure_ascii=False)
@@ -405,6 +409,7 @@ class InterviewService:
             payload,
             behavior=behavior_agg,
             expression=expression,
+            usage_meta={"user_id": user.id, "feature": "interview_evaluate"},
         )
         row.evaluation_status = evaluation.get("evaluation_status", "rule_evaluated")
         row.evaluation_json = json.dumps(evaluation, ensure_ascii=False)

@@ -62,7 +62,12 @@ class OptimizationService:
 
             if settings.llm_configured:
                 suggestions, optimized = self._llm_polish(
-                    original, optimized, suggestions, job.title, job.required_skills or []
+                    original,
+                    optimized,
+                    suggestions,
+                    job.title,
+                    job.required_skills or [],
+                    usage_meta={"user_id": user.id, "feature": "resume_optimize"},
                 )
                 method = LLM_METHOD
         except Exception:  # noqa: BLE001
@@ -269,6 +274,7 @@ class OptimizationService:
         suggestions: list[SectionSuggestion],
         job_title: str,
         required: list[str],
+        usage_meta: dict | None = None,
     ) -> tuple[list[SectionSuggestion], ResumeStructuredContent]:
         """Ask LLM to polish wording only; never invent skills/experience."""
         from app.ai.json_utils import extract_json_object
@@ -300,6 +306,7 @@ class OptimizationService:
             ],
             temperature=0.25,
             max_tokens=1800,
+            usage_meta=usage_meta,
         )
         parsed = extract_json_object(result["content"])
         polished = ResumeStructuredContent.model_validate(optimized.model_dump())

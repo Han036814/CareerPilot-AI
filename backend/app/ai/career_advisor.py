@@ -51,11 +51,17 @@ class CareerAdvisor:
         user_message: str,
         context: dict | None = None,
         history: list[dict[str, str]] | None = None,
+        usage_meta: dict | None = None,
     ) -> dict[str, Any]:
         """Return {content, status, model_name, token_usage}."""
         if self.provider.is_configured():
             try:
-                return self._chat_llm(user_message, context=context, history=history)
+                return self._chat_llm(
+                    user_message,
+                    context=context,
+                    history=history,
+                    usage_meta=usage_meta,
+                )
             except Exception as exc:  # noqa: BLE001
                 logger.warning("LLM advisor chat failed: %s", exc)
                 if not settings.llm_fallback_to_rules:
@@ -75,6 +81,7 @@ class CareerAdvisor:
         *,
         context: dict | None,
         history: list[dict[str, str]] | None,
+        usage_meta: dict | None = None,
     ) -> dict[str, Any]:
         ctx = context or {}
         profile_bits = []
@@ -98,7 +105,12 @@ class CareerAdvisor:
                 messages.append({"role": role, "content": content[:4000]})
         messages.append({"role": "user", "content": user_message.strip()[:4000]})
 
-        result = self.provider.chat(messages=messages, temperature=0.4, max_tokens=1600)
+        result = self.provider.chat(
+            messages=messages,
+            temperature=0.4,
+            max_tokens=1600,
+            usage_meta=usage_meta,
+        )
         content = result["content"].strip()
         if "百炼" not in content and "大模型" not in content:
             content = f"{content}\n\n—\n{LLM_DISCLAIMER}"

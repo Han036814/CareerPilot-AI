@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.core.deps import get_current_user
+from app.core.deps import get_current_user, require_ai_quota
 from app.models.user import User
 from app.schemas.common import ApiResponse, MessageResponse
 from app.schemas.matching import (
@@ -21,7 +21,7 @@ router = APIRouter()
 def create_match(
     payload: MatchCreateRequest,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_ai_quota),
 ):
     data = MatchingService(db).create(current_user, payload)
     return ApiResponse(data=data, message="匹配完成（规则算法）")

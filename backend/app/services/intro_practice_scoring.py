@@ -1818,6 +1818,7 @@ class IntroPracticeScorer:
         target_duration_ms: int | None = None,
         report: dict[str, Any] | None = None,
         llm_semantic: dict[str, Any] | None = None,
+        usage_meta: dict[str, Any] | None = None,
     ) -> IntroPracticeScore:
         registry = EvidenceRegistry()
         target = target_duration_ms or DEFAULT_TARGET_DURATION_MS
@@ -1891,6 +1892,7 @@ class IntroPracticeScorer:
                     resume_info=resume_info,
                     job_info=job_info,
                     report=report,
+                    usage_meta=usage_meta,
                 )
             llm_meta = {
                 "provider": llm_semantic.get("_provider"),
@@ -1983,6 +1985,7 @@ class IntroPracticeScorer:
         resume_info: dict[str, Any],
         job_info: dict[str, Any],
         report: dict[str, Any] | None,
+        usage_meta: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         report_hints: dict[str, Any] = {}
         if isinstance(report, dict):
@@ -2060,6 +2063,7 @@ class IntroPracticeScorer:
                 temperature=0.2,
                 max_tokens=2400,
                 response_format={"type": "json_object"},
+                usage_meta=usage_meta,
             )
         except LLMNotConfiguredError as exc:
             raise HTTPException(

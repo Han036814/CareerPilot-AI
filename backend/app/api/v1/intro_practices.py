@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, File, Query, UploadFile
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.core.deps import get_current_user
+from app.core.deps import get_current_user, require_ai_quota
 from app.models.user import User
 from app.schemas.common import ApiResponse, MessageResponse
 from app.schemas.intro_practice import (
@@ -76,7 +76,7 @@ async def analyze_intro_practice_audio(
     session_id: int,
     file: UploadFile = File(...),
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_ai_quota),
 ):
     data = await IntroPracticeService(db).analyze_audio(current_user, session_id, file)
     return ApiResponse(data=data, message="语音分析完成")
@@ -86,7 +86,7 @@ async def analyze_intro_practice_audio(
 def analyze_intro_practice_report(
     session_id: int,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_ai_quota),
 ):
     data = IntroPracticeService(db).analyze_report(current_user, session_id)
     return ApiResponse(data=data, message="综合训练报告已生成")
@@ -97,7 +97,7 @@ def score_intro_practice(
     session_id: int,
     payload: IntroPracticeScoreRequest = IntroPracticeScoreRequest(),
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_ai_quota),
 ):
     data = IntroPracticeService(db).score_session(current_user, session_id, payload)
     return ApiResponse(data=data, message="百分制评分已完成")

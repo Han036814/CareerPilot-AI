@@ -2,7 +2,7 @@ from fastapi import APIRouter, Body, Depends, File, Form, Query, UploadFile  # B
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.core.deps import get_current_user
+from app.core.deps import get_current_user, require_ai_quota
 from app.models.user import User
 from app.schemas.common import ApiResponse
 from app.schemas.interview import (
@@ -100,7 +100,7 @@ async def upload_answer_audio(
     question_id: int = Form(...),
     file: UploadFile = File(...),
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_ai_quota),
 ):
     data = await InterviewService(db).answer_from_audio(
         current_user,
@@ -116,7 +116,7 @@ def submit_interview(
     interview_id: int,
     payload: InterviewSubmitRequest | None = Body(default=None),
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_ai_quota),
 ):
     behavior = payload.behavior if payload else None
     return ApiResponse(
@@ -138,7 +138,7 @@ def interview_report(
 def evaluate_interview(
     interview_id: int,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_ai_quota),
 ):
     InterviewService(db).evaluate(current_user, interview_id)
     return ApiResponse(data=InterviewService(db).get(current_user, interview_id))

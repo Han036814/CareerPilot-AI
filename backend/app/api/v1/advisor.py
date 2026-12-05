@@ -3,7 +3,7 @@ from sqlalchemy.orm import Session
 
 from app.ai.career_advisor import CareerAdvisor
 from app.core.database import get_db
-from app.core.deps import get_current_user
+from app.core.deps import get_current_user, require_ai_quota
 from app.models.user import User
 from app.schemas.advisor import (
     AdvisorStatus,
@@ -81,8 +81,7 @@ def send_message(
     conv_id: int,
     payload: MessageCreate,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_ai_quota),
 ):
-    # On success would return assistant message; currently always 503 after saving user msg
     data = AdvisorService(db).send_message(current_user, conv_id, payload)
     return ApiResponse(data=data)

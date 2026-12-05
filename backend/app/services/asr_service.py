@@ -10,14 +10,17 @@ from __future__ import annotations
 import logging
 import shutil
 import subprocess
+import time
 import wave
 from dataclasses import dataclass
 from http import HTTPStatus
 from pathlib import Path
+from typing import Any
 
 from fastapi import HTTPException, status
 
 from app.core.config import settings
+from app.services.usage import record_ai_usage
 
 logger = logging.getLogger(__name__)
 
@@ -263,23 +266,57 @@ def wav_duration_ms(path: Path) -> int | None:
         return None
 
 
-def transcribe_wav_file(wav_path: Path) -> AsrResult:
+def _record_asr_usage(
+    usage_meta: dict[str, Any] | None,
+    *,
+    model: str,
+    latency_ms: int,
+    status: str,
+) -> None:
+    if not usage_meta:
+        return
+    try:
+        user_id = usage_meta.get("user_id")
+        if user_id is None:
+            return
+        feature = str(usage_meta.get("feature") or "asr")
+        record_ai_usage(
+            user_id=int(user_id),
+            feature=feature,
+            model=model or settings.asr_model or "asr",
+            tokens=0,
+            latency_ms=latency_ms,
+            status=status,
+        )
+    except Exception:  # noqa: BLE001
+        logger.warning("ASR usage recording failed", exc_info=True)
+
+
+def transcribe_wav_file(wav_path: Path, *, usage_meta: dict[str, Any] | None = None) -> AsrResult:
     """Run paraformer-realtime-v2 Recognition.call on a local WAV file."""
     require_asr_configured()
     if not wav_path.is_file() or wav_path.stat().st_size == 0:
         raise AsrError("待识别音频为空", status_code=400)
 
+    model = settings.asr_model
+    started = time.perf_counter()
+
     try:
         import dashscope
         from dashscope.audio.asr import Recognition, RecognitionCallback
     except ImportError as exc:
+        _record_asr_usage(
+            usage_meta,
+            model=model,
+            latency_ms=int((time.perf_counter() - started) * 1000),
+            status="失败",
+        )
         raise AsrError(
             "后端未安装 dashscope SDK，请在 requirements 中安装 dashscope==1.27.7",
             status_code=503,
         ) from exc
 
     api_key = settings.asr_api_key
-    model = settings.asr_model
     # Module-level assignment used by dashscope 1.27.x websocket stack.
     dashscope.api_key = api_key
 
@@ -299,6 +336,12 @@ def transcribe_wav_file(wav_path: Path) -> AsrResult:
         result = recognition.call(file=str(wav_path))
     except Exception as exc:  # noqa: BLE001
         logger.warning("ASR Recognition.call failed: %s", type(exc).__name__)
+        _record_asr_usage(
+            usage_meta,
+            model=model,
+            latency_ms=int((time.perf_counter() - started) * 1000),
+            status="失败",
+        )
         raise AsrError(f"语音识别调用失败：{exc}") from exc
 
     status_code = getattr(result, "status_code", None)
@@ -315,13 +358,31 @@ def transcribe_wav_file(wav_path: Path) -> AsrResult:
             request_id,
         )
         detail = str(err_message or err_code or f"HTTP {status_code}").strip()
+        _record_asr_usage(
+            usage_meta,
+            model=model,
+            latency_ms=int((time.perf_counter() - started) * 1000),
+            status="失败",
+        )
         raise AsrError(f"语音识别失败：{detail}")
 
     text, sentences, words = _extract_sentences_and_text(result)
     if not text:
+        _record_asr_usage(
+            usage_meta,
+            model=model,
+            latency_ms=int((time.perf_counter() - started) * 1000),
+            status="失败",
+        )
         raise AsrError("未识别到有效语音内容，请重新录制后重试", status_code=400)
 
     duration = wav_duration_ms(wav_path)
+    _record_asr_usage(
+        usage_meta,
+        model=model,
+        latency_ms=int((time.perf_counter() - started) * 1000),
+        status="成功",
+    )
     return AsrResult(
         text=text,
         model=model,

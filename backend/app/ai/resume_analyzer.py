@@ -43,10 +43,14 @@ class ResumeAnalyzer:
             "llm_model": settings.llm_model or None,
         }
 
-    def analyze(self, request: ResumeAnalysisRequest) -> ResumeAnalysisResult:
+    def analyze(
+        self,
+        request: ResumeAnalysisRequest,
+        usage_meta: dict | None = None,
+    ) -> ResumeAnalysisResult:
         if self.provider.is_configured():
             try:
-                data = self._analyze_with_llm(request)
+                data = self._analyze_with_llm(request, usage_meta=usage_meta)
                 return ResumeAnalysisResult(
                     completeness_score=data.get("completeness_score"),
                     skill_feedback=as_str_list(data.get("skill_feedback")),
@@ -79,7 +83,11 @@ class ResumeAnalyzer:
             model=data["model"],
         )
 
-    def _analyze_with_llm(self, request: ResumeAnalysisRequest) -> dict:
+    def _analyze_with_llm(
+        self,
+        request: ResumeAnalysisRequest,
+        usage_meta: dict | None = None,
+    ) -> dict:
         structured = (request.structured_json or "")[:12000]
         raw = (request.raw_text or "")[:8000]
         system = (
@@ -108,6 +116,7 @@ suggestions(字符串数组，可执行建议，最多 8 条)。
             ],
             temperature=0.2,
             max_tokens=1800,
+            usage_meta=usage_meta,
         )
         parsed = extract_json_object(result["content"])
         score = parsed.get("completeness_score")
