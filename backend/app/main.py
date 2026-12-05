@@ -28,6 +28,7 @@ from app.models import (  # noqa: F401
     MembershipPlan,
     MockInterview,
     MockInterviewQuestion,
+    IntroPracticeSession,
     Resume,
     ResumeOptimizationRecord,
     ResumeVersion,

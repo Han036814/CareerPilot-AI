@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Body, Depends, Query
+from fastapi import APIRouter, Body, Depends, File, Form, Query, UploadFile  # Body used by pause/submit
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
@@ -7,6 +7,7 @@ from app.models.user import User
 from app.schemas.common import ApiResponse
 from app.schemas.interview import (
     AnswerSubmit,
+    BehaviorSaveRequest,
     InterviewCreate,
     InterviewDetail,
     InterviewListResponse,
@@ -60,10 +61,27 @@ def start_interview(
 @router.post("/{interview_id}/pause", response_model=ApiResponse[InterviewDetail])
 def pause_interview(
     interview_id: int,
+    payload: BehaviorSaveRequest | None = Body(default=None),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    return ApiResponse(data=InterviewService(db).pause(current_user, interview_id), message="面试已暂停")
+    return ApiResponse(
+        data=InterviewService(db).pause(current_user, interview_id, behavior=payload),
+        message="面试已暂停",
+    )
+
+
+@router.post("/{interview_id}/behaviors", response_model=ApiResponse[InterviewDetail])
+def save_behavior(
+    interview_id: int,
+    payload: BehaviorSaveRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    return ApiResponse(
+        data=InterviewService(db).save_behavior(current_user, interview_id, payload),
+        message="行为数据已保存",
+    )
 
 
 @router.post("/{interview_id}/answers", response_model=ApiResponse[InterviewDetail])
@@ -74,6 +92,23 @@ def save_answer(
     current_user: User = Depends(get_current_user),
 ):
     return ApiResponse(data=InterviewService(db).answer(current_user, interview_id, payload), message="回答已保存")
+
+
+@router.post("/{interview_id}/answers/audio", response_model=ApiResponse[InterviewDetail])
+async def upload_answer_audio(
+    interview_id: int,
+    question_id: int = Form(...),
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    data = await InterviewService(db).answer_from_audio(
+        current_user,
+        interview_id,
+        question_id,
+        file,
+    )
+    return ApiResponse(data=data, message="语音识别成功，已写入回答")
 
 
 @router.post("/{interview_id}/submit", response_model=ApiResponse[InterviewDetail])

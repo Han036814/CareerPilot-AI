@@ -66,6 +66,10 @@ class MockInterviewQuestion(Base):
     basis: Mapped[str | None] = mapped_column(Text, nullable=True)  # why this question was generated
     answer_text: Mapped[str | None] = mapped_column(Text, nullable=True)
     answered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Phase 2: per-question expression metrics JSON (rate / pause / fillers). NULL = legacy.
+    expression_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Phase 3.1: per-question behavior metrics JSON (MediaPipe). NULL = legacy / not captured.
+    behavior_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )

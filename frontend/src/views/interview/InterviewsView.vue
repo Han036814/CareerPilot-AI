@@ -41,17 +41,14 @@ const latestAnsweredReportId = computed(() => {
   return hit?.id
 })
 
-const typeOptions = ['自我介绍', '技术面试', '行为面试', '综合面试', '项目经验面试'] as const
+// 「自我介绍」已迁至独立 intro-practice 模块；正式模拟面试不再提供该类型入口。
+const typeOptions = ['技术面试', '行为面试', '综合面试', '项目经验面试'] as const
 const diffOptions = ['初级', '中级', '高级'] as const
-const countOptions = computed(() =>
-  form.value.interview_type === '自我介绍' ? ([1, 2, 3] as const) : ([4, 6, 8] as const),
-)
+const countOptions = [4, 6, 8] as const
 
 function onSelectType(t: (typeof typeOptions)[number]) {
   form.value.interview_type = t
-  if (t === '自我介绍') {
-    form.value.question_count = 3
-  } else if (form.value.question_count < 4) {
+  if (form.value.question_count < 4) {
     form.value.question_count = 6
   }
 }
@@ -244,11 +241,11 @@ onMounted(load)
                 :class="{ 'is-active': form.interview_type === t }"
                 @click="onSelectType(t)"
               >
-                {{ t === '自我介绍' ? '自我介绍' : t.replace('面试', '') }}
+                {{ t.replace('面试', '') }}
               </button>
             </div>
             <div class="hint">
-              「自我介绍」为专项模拟：完整介绍 + 压缩版 + 追问；提交后按结构给出反馈。
+              自我介绍请前往「自我介绍训练」专项练习；此处可选技术 / 行为 / 综合 / 项目经验。
             </div>
           </div>
 
@@ -322,7 +319,7 @@ onMounted(load)
                 <circle cx="12" cy="12" r="9" /><path d="M12 8v5M12 16.5v.5" />
               </svg>
               <div>
-                建议安静环境作答。自我介绍请覆盖背景、亮点、岗位匹配与量化结果，便于评价与反馈。
+                建议安静环境作答。回答尽量结合简历经历与岗位要求，便于评价与反馈。
               </div>
             </div>
           </div>

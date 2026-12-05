@@ -3,7 +3,8 @@ from datetime import datetime
 from pydantic import BaseModel, Field
 
 
-INTERVIEW_TYPES = ["自我介绍", "技术面试", "项目经验面试", "行为面试", "综合面试"]
+# 「自我介绍」已迁至独立 intro-practice 模块；正式模拟面试禁止新建该类型（历史记录仍保留）。
+INTERVIEW_TYPES = ["技术面试", "项目经验面试", "行为面试", "综合面试"]
 DIFFICULTIES = ["初级", "中级", "高级"]
 
 
@@ -16,23 +17,79 @@ class InterviewCreate(BaseModel):
     title: str | None = Field(default=None, max_length=200)
 
 
+class FacialMetricPayload(BaseModel):
+    """Phase 3.2 Face Blendshapes stats (optional nested under behavior)."""
+
+    available: bool = False
+    sample_count: int | None = None
+    sample_ratio: float | None = None
+    smile_mean: float | None = None
+    smile_range: float | None = None
+    brow_activity_mean: float | None = None
+    brow_activity_range: float | None = None
+    mouth_activity_mean: float | None = None
+    mouth_activity_range: float | None = None
+    blendshape_keys: list[str] | None = None
+
+
+class QuestionBehaviorPayload(BaseModel):
+    """Phase 3.0/3.2 per-question behavior contract (MediaPipe outputs only)."""
+
+    status: str = Field(default="unavailable", description="ok | camera_off | unavailable")
+    camera_on: bool = False
+    frames: int | None = None
+    look_down_ratio: float | None = None
+    head_shake_count: int | None = None
+    hand_ratio: float | None = None
+    gesture_change_count: int | None = None
+    facial: FacialMetricPayload | None = None
+
+
 class AnswerSubmit(BaseModel):
     question_id: int
     answer_text: str = Field(min_length=0, max_length=10000)
+    behavior: QuestionBehaviorPayload | None = None
 
 
 class BehaviorQuestionMetric(BaseModel):
+    """Session/report aggregate row. Nullable metrics = no valid detection for that question."""
+
     index: int
-    look_down_ratio: float = 0
-    head_shake_count: int = 0
-    hand_ratio: float = 0
-    gesture_change_count: int = 0
-    frames: int = 0
+    status: str | None = None
+    camera_on: bool | None = None
+    look_down_ratio: float | None = None
+    head_shake_count: int | None = None
+    hand_ratio: float | None = None
+    gesture_change_count: int | None = None
+    frames: int | None = None
+    question_id: int | None = None
+    facial: FacialMetricPayload | None = None
+
+
+class FacialSummaryPayload(BaseModel):
+    available: bool = False
+    question_count: int = 0
+    sample_count_total: int | None = None
+    sample_ratio_mean: float | None = None
+    smile_mean: float | None = None
+    smile_range_mean: float | None = None
+    brow_activity_mean: float | None = None
+    brow_activity_range_mean: float | None = None
+    mouth_activity_mean: float | None = None
+    mouth_activity_range_mean: float | None = None
 
 
 class BehaviorReport(BaseModel):
     camera_on: bool = False
+    has_behavior_metrics: bool | None = None
+    has_facial_metrics: bool | None = None
+    facial_summary: FacialSummaryPayload | None = None
     questions: list[BehaviorQuestionMetric] = Field(default_factory=list)
+
+
+class BehaviorSaveRequest(BaseModel):
+    question_id: int
+    behavior: QuestionBehaviorPayload
 
 
 class InterviewSubmitRequest(BaseModel):
@@ -49,6 +106,8 @@ class QuestionOut(BaseModel):
     basis: str | None = None
     answer_text: str | None = None
     answered_at: datetime | None = None
+    expression: dict | None = None
+    behavior: dict | None = None
 
 
 class InterviewOut(BaseModel):

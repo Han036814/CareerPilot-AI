@@ -462,7 +462,7 @@ def test_interview_submit_rule_evaluation_labeled(client: TestClient):
     iid = client.post(
         f"{API}/interviews",
         headers=h,
-        json={"resume_id": rid, "job_id": job["id"], "interview_type": "自我介绍", "difficulty": "初级", "question_count": 3},
+        json={"resume_id": rid, "job_id": job["id"], "interview_type": "行为面试", "difficulty": "初级", "question_count": 3},
     ).json()["data"]["id"]
     detail = client.post(f"{API}/interviews/{iid}/submit", headers=h).json()["data"]
     assert detail["evaluation_status"] == "rule_evaluated"

@@ -204,9 +204,8 @@ async function onSubmit() {
               id="email"
               v-model="form.email"
               class="input"
-              type="email"
-              :placeholder="isAdminPortal ? '请输入管理员账号' : 'you@example.com'"
               :type="isAdminPortal ? 'text' : 'email'"
+              :placeholder="isAdminPortal ? '请输入管理员账号' : 'you@example.com'"
               autocomplete="username"
             />
           </div>

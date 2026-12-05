@@ -236,10 +236,97 @@ def _serialize_behavior(behavior: Any) -> dict[str, Any] | None:
     return None
 
 
+def strip_behavior_deductions_from_result(result: dict[str, Any]) -> float:
+    """Remove category=behavior rows; return restored points (LLM may have baked them in)."""
+    restored = 0.0
+    kept: list[Any] = []
+    for d in result.get("deductions") or []:
+        if isinstance(d, dict) and str(d.get("category") or "").strip().lower() == "behavior":
+            try:
+                restored += max(0.0, float(d.get("points") or 0))
+            except (TypeError, ValueError):
+                pass
+            continue
+        kept.append(d)
+    result["deductions"] = kept
+
+    for it in result.get("items") or []:
+        if not isinstance(it, dict):
+            continue
+        item_kept: list[Any] = []
+        for d in it.get("deductions") or []:
+            if isinstance(d, dict) and str(d.get("category") or "").strip().lower() == "behavior":
+                try:
+                    restored += max(0.0, float(d.get("points") or 0))
+                except (TypeError, ValueError):
+                    pass
+                continue
+            item_kept.append(d)
+        it["deductions"] = item_kept
+
+    return round(restored, 1)
+
+
+def strip_facial_deductions_from_result(result: dict[str, Any]) -> float:
+    """Remove category=facial rows; facial never participates in scoring (Phase 3.2)."""
+    restored = 0.0
+    kept: list[Any] = []
+    for d in result.get("deductions") or []:
+        if isinstance(d, dict) and str(d.get("category") or "").strip().lower() == "facial":
+            try:
+                restored += max(0.0, float(d.get("points") or 0))
+            except (TypeError, ValueError):
+                pass
+            continue
+        kept.append(d)
+    result["deductions"] = kept
+
+    for it in result.get("items") or []:
+        if not isinstance(it, dict):
+            continue
+        item_kept: list[Any] = []
+        for d in it.get("deductions") or []:
+            if isinstance(d, dict) and str(d.get("category") or "").strip().lower() == "facial":
+                try:
+                    restored += max(0.0, float(d.get("points") or 0))
+                except (TypeError, ValueError):
+                    pass
+                continue
+            item_kept.append(d)
+        it["deductions"] = item_kept
+
+    return round(restored, 1)
+
+
 def apply_behavior_to_evaluation(result: dict[str, Any], behavior: Any, *, apply_rule_deductions: bool) -> dict[str, Any]:
-    """Attach behavior fields; optionally apply deterministic behavior deductions (rule path)."""
+    """Attach behavior fields; apply capped behavior deductions at most once.
+
+    Prior category=behavior rows (e.g. from LLM) are stripped and restored onto
+    overall before rule deductions run, preventing double counting.
+    Facial metrics (if present) are attached for display only and never scored.
+    """
+    from app.services.behavior_analysis_service import question_metric_for_rules
+
     data = _serialize_behavior(behavior)
     camera_off_note = "未开启摄像头，无法评估线上面试表现"
+
+    restored = strip_behavior_deductions_from_result(result)
+    restored += strip_facial_deductions_from_result(result)
+    try:
+        overall = float(result.get("overall_score") or 0)
+    except (TypeError, ValueError):
+        overall = 0.0
+    if restored > 0:
+        overall = max(0.0, min(100.0, round(overall + restored, 1)))
+        result["overall_score"] = overall
+        if overall >= 80:
+            result["level"] = "良好"
+        elif overall >= 60:
+            result["level"] = "一般"
+        elif overall >= 40:
+            result["level"] = "需改进"
+        else:
+            result["level"] = "待加强"
 
     if not data or not data.get("camera_on"):
         result["behavior"] = data
@@ -247,26 +334,34 @@ def apply_behavior_to_evaluation(result: dict[str, Any], behavior: Any, *, apply
         result["behavior_deductions"] = []
         return result
 
+    raw_questions = data.get("questions") or []
+    valid_qs = []
+    for q in raw_questions:
+        if not isinstance(q, dict):
+            continue
+        projected = question_metric_for_rules(q)
+        if projected is not None:
+            valid_qs.append(projected)
+
     if not apply_rule_deductions:
+        # Attach-only: never keep LLM behavior rows as effective deductions.
         result["behavior"] = data
-        result["behavior_note"] = "已结合线上面试行为监测数据评价"
-        result["behavior_deductions"] = [
-            d
-            for d in (result.get("deductions") or [])
-            if isinstance(d, dict) and str(d.get("category") or "") == "behavior"
-        ]
+        result["behavior_note"] = (
+            "已附带线上面试行为监测数据供参考（内容分仍以问答质量为主）"
+            if valid_qs or data.get("has_behavior_metrics")
+            else "已开启摄像头但无有效检测帧，未计入行为扣分"
+        )
+        result["behavior_deductions"] = []
         return result
 
-    questions = data.get("questions") or []
-    n = len(questions)
     behavior_deds: list[dict[str, Any]] = []
-
+    n = len(valid_qs)
     if n > 0:
-        avg_look = sum(float(q.get("look_down_ratio") or 0) for q in questions) / n
-        avg_hand = sum(float(q.get("hand_ratio") or 0) for q in questions) / n
-        total_shake = sum(int(q.get("head_shake_count") or 0) for q in questions)
-        total_frames = sum(int(q.get("frames") or 0) for q in questions)
-        total_gesture = sum(int(q.get("gesture_change_count") or 0) for q in questions)
+        avg_look = sum(float(q["look_down_ratio"]) for q in valid_qs) / n
+        avg_hand = sum(float(q["hand_ratio"]) for q in valid_qs) / n
+        total_shake = sum(int(q["head_shake_count"]) for q in valid_qs)
+        total_frames = sum(int(q["frames"]) for q in valid_qs)
+        total_gesture = sum(int(q["gesture_change_count"]) for q in valid_qs)
 
         if avg_look > 0.50:
             pct = int(round(avg_look * 100))
@@ -330,7 +425,7 @@ def apply_behavior_to_evaluation(result: dict[str, Any], behavior: Any, *, apply
         overall = float(result.get("overall_score") or 0)
     except (TypeError, ValueError):
         overall = 0.0
-    new_overall = max(0.0, round(overall - applied_pts, 1))
+    new_overall = max(0.0, min(100.0, round(overall - applied_pts, 1)))
     result["overall_score"] = new_overall
 
     if new_overall >= 80:
@@ -348,11 +443,14 @@ def apply_behavior_to_evaluation(result: dict[str, Any], behavior: Any, *, apply
     result["behavior_deductions"] = behavior_deds
     result["behavior"] = data
     pts_label = int(applied_pts) if applied_pts == int(applied_pts) else applied_pts
-    result["behavior_note"] = (
-        f"行为表现扣分 {pts_label} 分"
-        if applied_pts > 0
-        else "行为监测已计入，未触发行为扣分"
-    )
+    if n == 0:
+        result["behavior_note"] = "已开启摄像头但无有效检测帧，未计入行为扣分"
+    else:
+        result["behavior_note"] = (
+            f"行为表现扣分 {pts_label} 分"
+            if applied_pts > 0
+            else "行为监测已计入，未触发行为扣分"
+        )
     if applied_pts > 0:
         summary = str(result.get("summary") or "")
         result["summary"] = (summary + f" 行为表现扣分 {pts_label} 分。").strip()
@@ -364,6 +462,7 @@ def rule_interview_evaluation(
     *,
     questions: list[dict[str, Any]],
     behavior: Any = None,
+    expression: Any = None,
 ) -> dict[str, Any]:
     """questions: [{question_text, answer_text, category?}]"""
     scored: list[dict[str, Any]] = []
@@ -428,4 +527,199 @@ def rule_interview_evaluation(
         "source": "rule_generated",
         "evaluation_status": "rule_evaluated",
     }
-    return apply_behavior_to_evaluation(result, behavior, apply_rule_deductions=True)
+    result = apply_behavior_to_evaluation(result, behavior, apply_rule_deductions=True)
+    return apply_expression_to_evaluation(result, expression, apply_rule_deductions=True)
+
+
+def _clamp_score_0_100(value: float) -> float:
+    return max(0.0, min(100.0, round(value, 1)))
+
+
+def _level_from_score(overall: float) -> str:
+    if overall >= 80:
+        return "良好"
+    if overall >= 60:
+        return "一般"
+    if overall >= 40:
+        return "需改进"
+    return "待加强"
+
+
+def strip_expression_deductions_from_result(result: dict[str, Any]) -> float:
+    """Remove category=expression rows so only rule expression deductions remain.
+
+    Returns the sum of removed points so callers can restore overall_score when the
+    LLM may have already baked those expression deductions into the total.
+    """
+    restored = 0.0
+    kept: list[Any] = []
+    for d in result.get("deductions") or []:
+        if isinstance(d, dict) and str(d.get("category") or "").strip().lower() == "expression":
+            try:
+                restored += max(0.0, float(d.get("points") or 0))
+            except (TypeError, ValueError):
+                pass
+            continue
+        kept.append(d)
+    result["deductions"] = kept
+
+    # Item-level rows rarely carry category; drop only when category is explicitly expression.
+    for it in result.get("items") or []:
+        if not isinstance(it, dict):
+            continue
+        item_kept: list[Any] = []
+        for d in it.get("deductions") or []:
+            if isinstance(d, dict) and str(d.get("category") or "").strip().lower() == "expression":
+                try:
+                    restored += max(0.0, float(d.get("points") or 0))
+                except (TypeError, ValueError):
+                    pass
+                continue
+            item_kept.append(d)
+        it["deductions"] = item_kept
+
+    return round(restored, 1)
+
+
+def apply_expression_to_evaluation(
+    result: dict[str, Any],
+    expression: Any,
+    *,
+    apply_rule_deductions: bool,
+) -> dict[str, Any]:
+    """Attach expression metrics; apply capped expression deductions at most once.
+
+    Expression score impact is owned exclusively by this function's rule path.
+    Any prior category=expression rows (e.g. from LLM) are stripped and their
+    points restored onto overall before rule deductions are applied, preventing
+    double counting.
+    """
+    data = expression if isinstance(expression, dict) else None
+    if data is None:
+        data = result.get("expression") if isinstance(result.get("expression"), dict) else None
+
+    # Always purge LLM/prior expression deductions first (idempotent if none).
+    restored = strip_expression_deductions_from_result(result)
+    try:
+        overall = float(result.get("overall_score") or 0)
+    except (TypeError, ValueError):
+        overall = 0.0
+    if restored > 0:
+        overall = _clamp_score_0_100(overall + restored)
+        result["overall_score"] = overall
+        result["level"] = _level_from_score(overall)
+
+    if not data or not data.get("has_voice_metrics"):
+        result["expression"] = data
+        result["expression_note"] = "本题或本场无可用的语音表达轨迹（可能为键盘作答或旧记录）"
+        result["expression_deductions"] = []
+        if data and data.get("suggestions"):
+            suggestions = list(result.get("suggestions") or [])
+            for s in data.get("suggestions") or []:
+                if s and s not in suggestions:
+                    suggestions.append(str(s))
+            result["suggestions"] = suggestions[:8]
+        return result
+
+    expression_deds: list[dict[str, Any]] = []
+    if apply_rule_deductions:
+        avg_rate = data.get("avg_speech_rate_cpm")
+        try:
+            rate_f = float(avg_rate) if avg_rate is not None else None
+        except (TypeError, ValueError):
+            rate_f = None
+        if rate_f is not None:
+            if rate_f < 100:
+                expression_deds.append(
+                    {
+                        "index": 0,
+                        "category": "expression",
+                        "reason": f"平均语速约 {rate_f} 字/分，偏慢（参考 120–180）",
+                        "points": 3.0,
+                    }
+                )
+            elif rate_f > 200:
+                expression_deds.append(
+                    {
+                        "index": 0,
+                        "category": "expression",
+                        "reason": f"平均语速约 {rate_f} 字/分，偏快（参考 120–180）",
+                        "points": 3.0,
+                    }
+                )
+
+        pause_max = data.get("pause_max_ms")
+        pause_total = int(data.get("pause_count_total") or 0)
+        if isinstance(pause_max, int) and pause_max >= 2500:
+            expression_deds.append(
+                {
+                    "index": 0,
+                    "category": "expression",
+                    "reason": f"最长停顿约 {pause_max / 1000:.1f}s，表达连贯性可提升",
+                    "points": 2.0,
+                }
+            )
+        if pause_total >= 10:
+            expression_deds.append(
+                {
+                    "index": 0,
+                    "category": "expression",
+                    "reason": f"停顿合计 {pause_total} 次，略显断续",
+                    "points": 2.0,
+                }
+            )
+
+        filler_pm = data.get("filler_per_minute")
+        filler_total = int(data.get("filler_total") or 0)
+        try:
+            fpm = float(filler_pm) if filler_pm is not None else None
+        except (TypeError, ValueError):
+            fpm = None
+        if (fpm is not None and fpm >= 5) or filler_total >= 8:
+            expression_deds.append(
+                {
+                    "index": 0,
+                    "category": "expression",
+                    "reason": f"口头禅偏多（共 {filler_total} 次"
+                    + (f"，约 {fpm}/分" if fpm is not None else "")
+                    + "）",
+                    "points": 3.0,
+                }
+            )
+
+        raw_sum = round(sum(float(d["points"]) for d in expression_deds), 1)
+        applied_pts = min(raw_sum, 10.0)
+        try:
+            overall = float(result.get("overall_score") or 0)
+        except (TypeError, ValueError):
+            overall = 0.0
+        new_overall = _clamp_score_0_100(overall - applied_pts)
+        result["overall_score"] = new_overall
+        result["level"] = _level_from_score(new_overall)
+
+        all_deds = list(result.get("deductions") or [])
+        all_deds.extend(expression_deds)
+        result["deductions"] = all_deds
+        pts_label = int(applied_pts) if applied_pts == int(applied_pts) else applied_pts
+        result["expression_note"] = (
+            f"表达能力规则扣分 {pts_label} 分"
+            if applied_pts > 0
+            else "已结合语音表达指标，未触发表达扣分"
+        )
+        if applied_pts > 0:
+            summary = str(result.get("summary") or "")
+            result["summary"] = (summary + f" 表达能力扣分 {pts_label} 分。").strip()
+    else:
+        # Attach-only mode: never keep LLM expression rows as effective deductions.
+        expression_deds = []
+        result["expression_note"] = "已附带语音表达指标供参考（内容分仍以问答质量为主）"
+
+    result["expression"] = data
+    result["expression_deductions"] = expression_deds
+
+    suggestions = list(result.get("suggestions") or [])
+    for s in data.get("suggestions") or []:
+        if s and s not in suggestions:
+            suggestions.append(str(s))
+    result["suggestions"] = suggestions[:8]
+    return result

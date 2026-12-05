@@ -9,6 +9,7 @@ from app.models.admin import (
 from app.models.advisor import AdvisorConversation, AdvisorMessage
 from app.models.application import ApplicationStatusHistory, JobApplication
 from app.models.interview import MockInterview, MockInterviewQuestion
+from app.models.intro_practice import IntroPracticeSession
 from app.models.job import JobMatchRecord, JobPosition, ResumeOptimizationRecord
 from app.models.learning import (
     LearningPath,
@@ -35,6 +36,7 @@ __all__ = [
     "ApplicationStatusHistory",
     "MockInterview",
     "MockInterviewQuestion",
+    "IntroPracticeSession",
     "AdvisorConversation",
     "AdvisorMessage",
     "UserSkill",

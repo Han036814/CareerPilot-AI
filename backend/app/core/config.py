@@ -43,6 +43,12 @@ class Settings(BaseSettings):
     llm_timeout_seconds: int = 60
     llm_fallback_to_rules: bool = True
 
+    # DashScope ASR（语音识别）。未配置时回退使用 LLM_API_KEY，勿打印 Key。
+    dashscope_asr_api_key: str = ""
+    dashscope_asr_model: str = "paraformer-realtime-v2"
+    asr_timeout_seconds: int = 60
+    asr_max_audio_mb: int = 20
+
     upload_dir: str = str(ROOT_DIR / "uploads" / "resumes")
     max_resume_size_mb: int = 10
 
@@ -94,6 +100,26 @@ class Settings(BaseSettings):
     @property
     def llm_configured(self) -> bool:
         return bool(self.llm_api_key and self.llm_api_key.strip())
+
+    @property
+    def asr_api_key(self) -> str:
+        """Prefer DASHSCOPE_ASR_API_KEY; fall back to LLM_API_KEY. Never log the value."""
+        dedicated = (self.dashscope_asr_api_key or "").strip()
+        if dedicated:
+            return dedicated
+        return (self.llm_api_key or "").strip()
+
+    @property
+    def asr_configured(self) -> bool:
+        return bool(self.asr_api_key)
+
+    @property
+    def asr_model(self) -> str:
+        return (self.dashscope_asr_model or "paraformer-realtime-v2").strip() or "paraformer-realtime-v2"
+
+    @property
+    def max_asr_audio_bytes(self) -> int:
+        return max(1, int(self.asr_max_audio_mb or 20)) * 1024 * 1024
 
     @property
     def wechat_oauth_configured(self) -> bool:

@@ -7,6 +7,7 @@ from app.api.v1 import (
     applications,
     auth,
     interviews,
+    intro_practices,
     jobs,
     learning,
     matching,
@@ -27,6 +28,7 @@ api_router.include_router(matching.router, prefix="/matching", tags=["岗位匹�
 api_router.include_router(optimizations.router, prefix="/resumes", tags=["简历优化"])
 api_router.include_router(applications.router, prefix="/applications", tags=["求职投递"])
 api_router.include_router(interviews.router, prefix="/interviews", tags=["模拟面试"])
+api_router.include_router(intro_practices.router, prefix="/intro-practices", tags=["自我介绍训练"])
 api_router.include_router(advisor.router, prefix="/advisor", tags=["求职顾问"])
 api_router.include_router(analytics.router, prefix="/analytics", tags=["求职数据"])
 api_router.include_router(skills.router, prefix="/skills", tags=["技能画像"])
