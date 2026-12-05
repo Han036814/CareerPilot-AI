@@ -153,8 +153,22 @@ def rule_advisor_reply(user_message: str, *, context: dict | None = None) -> str
         )
 
     target = ctx.get("target_position") or ""
+    resume_title = ctx.get("resume_title") or ""
+    extras: list[str] = []
+    if resume_title:
+        extras.append(f"已关联简历「{resume_title}」，可结合平台简历分析/优化功能细化修改点。")
+    if target:
+        extras.append(f"目标岗位方向：{target}。")
+    stats = ctx.get("stats") if isinstance(ctx.get("stats"), dict) else None
+    if stats and stats.get("latest_interview_score") is not None:
+        extras.append(
+            f"最近模拟面试得分 {stats.get('latest_interview_score')}（共 {stats.get('interviews', 0)} 次）。"
+        )
+
     prefix = f"【规则顾问 · 针对「{target}」】\n" if target else "【规则顾问】\n"
     body = "\n\n".join(f"• {t}" for t in tips)
+    if extras:
+        body += "\n\n" + "\n".join(f"• {e}" for e in extras)
     return (
         f"{prefix}{body}\n\n"
         f"—\n{DISCLAIMER}\n"

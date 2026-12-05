@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-from app.ai.provider import LLMCallError, get_llm_provider
+from app.ai.provider import get_llm_provider
 from app.ai.rule_engines import DISCLAIMER, rule_advisor_reply
 from app.core.config import settings
 
@@ -83,20 +83,7 @@ class CareerAdvisor:
         history: list[dict[str, str]] | None,
         usage_meta: dict | None = None,
     ) -> dict[str, Any]:
-        ctx = context or {}
-        profile_bits = []
-        for k in ("nickname", "target_position", "city", "years_of_experience"):
-            v = ctx.get(k)
-            if v not in (None, ""):
-                profile_bits.append(f"{k}={v}")
-        profile_line = "；".join(profile_bits) or "暂无更多画像"
-
-        system = (
-            "你是 CareerPilot AI 求职顾问。用简体中文给出可执行建议。"
-            "不要虚构用户没有提到的经历、offer 或技能。"
-            "可覆盖：简历、匹配、面试、投递节奏、技能学习。"
-            f"用户画像：{profile_line}"
-        )
+        system = self._build_system_prompt(context or {})
         messages: list[dict[str, str]] = [{"role": "system", "content": system}]
         for m in (history or [])[-12:]:
             role = m.get("role")
@@ -120,3 +107,63 @@ class CareerAdvisor:
             "model_name": result["model"],
             "token_usage": result.get("token_usage") or 0,
         }
+
+    @staticmethod
+    def _build_system_prompt(ctx: dict[str, Any]) -> str:
+        blocks: list[str] = [
+            "你是 CareerPilot AI 求职顾问。用简体中文给出可执行建议。",
+            "不要虚构用户没有提到的经历、offer、技能或简历内容。",
+            "可覆盖：简历、匹配、面试、投递节奏、技能学习。",
+            "回答尽量引用下方提供的真实数据；用户询问岗位相关问题时，"
+            "优先基于「相关岗位参考」作答，并注明岗位与公司名；"
+            "数据里没有的信息请明确说不知道，不得编造。",
+        ]
+
+        profile_bits = []
+        for k in ("nickname", "target_position", "city", "years_of_experience"):
+            v = ctx.get(k)
+            if v not in (None, ""):
+                profile_bits.append(f"{k}={v}")
+        if profile_bits:
+            blocks.append("【用户画像】\n" + "；".join(profile_bits))
+
+        resume_title = ctx.get("resume_title")
+        resume_text = ctx.get("resume_text")
+        if resume_text:
+            title_line = f"标题：{resume_title}\n" if resume_title else ""
+            blocks.append(f"【用户最新简历】\n{title_line}{resume_text}")
+
+        skill_names = ctx.get("skill_names")
+        if skill_names:
+            blocks.append(f"【用户技能清单】\n{skill_names}")
+
+        stats = ctx.get("stats") if isinstance(ctx.get("stats"), dict) else None
+        if stats:
+            score = stats.get("latest_interview_score")
+            score_text = "无" if score is None else str(score)
+            blocks.append(
+                "【用户求职数据】\n"
+                f"投递数={stats.get('applications', 0)}；"
+                f"面试数={stats.get('interviews', 0)}；"
+                f"匹配数={stats.get('matches', 0)}；"
+                f"最近面试得分={score_text}"
+            )
+
+        jobs = ctx.get("related_jobs") if isinstance(ctx.get("related_jobs"), list) else []
+        job_lines: list[str] = []
+        for i, job in enumerate(jobs, start=1):
+            if not isinstance(job, dict):
+                continue
+            title = job.get("title") or "未命名岗位"
+            company = job.get("company_name") or "未知公司"
+            location = job.get("location") or "地点未知"
+            salary = job.get("salary_text") or "薪资面议"
+            desc = (job.get("description") or "").strip()
+            line = f"{i}. {title} @ {company}｜{location}｜{salary}"
+            if desc:
+                line += f"\n   简介：{desc}"
+            job_lines.append(line)
+        if job_lines:
+            blocks.append("【相关岗位参考】\n" + "\n".join(job_lines))
+
+        return "\n\n".join(blocks)

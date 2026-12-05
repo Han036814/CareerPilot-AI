@@ -1,10 +1,20 @@
 from __future__ import annotations
 
+import json
+import logging
+from typing import Any
+
 from fastapi import HTTPException
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from app.ai.career_advisor import CareerAdvisor
 from app.models.advisor import AdvisorConversation, AdvisorMessage
+from app.models.application import JobApplication
+from app.models.interview import MockInterview
+from app.models.job import JobMatchRecord, JobPosition
+from app.models.resume import Resume
+from app.models.skill import UserSkill
 from app.models.user import User
 from app.repositories.advisor_repository import AdvisorRepository
 from app.schemas.advisor import (
@@ -16,6 +26,8 @@ from app.schemas.advisor import (
     MessageCreate,
     MessageOut,
 )
+
+logger = logging.getLogger(__name__)
 
 
 class AdvisorService:
@@ -78,13 +90,7 @@ class AdvisorService:
             if m.role in ("user", "assistant") and m.id != user_msg.id
         ][-12:]
 
-        profile = getattr(user, "profile", None)
-        context = {
-            "nickname": user.nickname,
-            "target_position": getattr(profile, "target_position", None) if profile else None,
-            "city": getattr(profile, "city", None) if profile else None,
-            "years_of_experience": getattr(profile, "years_of_experience", None) if profile else None,
-        }
+        context = self.build_context(user)
 
         try:
             reply = self.advisor.chat(
@@ -115,6 +121,214 @@ class AdvisorService:
         assistant = self.repo.add_message(assistant)
         self.repo.save_conversation(row)
         return self._msg_out(assistant)
+
+    def build_context(self, user: User) -> dict[str, Any]:
+        """Assemble advisor context. Never raises; missing pieces become None/empty."""
+        profile = getattr(user, "profile", None)
+        context: dict[str, Any] = {
+            "nickname": user.nickname,
+            "target_position": getattr(profile, "target_position", None) if profile else None,
+            "city": getattr(profile, "city", None) if profile else None,
+            "years_of_experience": getattr(profile, "years_of_experience", None) if profile else None,
+            "resume_title": None,
+            "resume_text": None,
+            "skill_names": None,
+            "stats": {
+                "applications": 0,
+                "interviews": 0,
+                "matches": 0,
+                "latest_interview_score": None,
+            },
+            "related_jobs": [],
+        }
+        try:
+            resume_title, resume_text = self._latest_resume_snippet(user.id)
+            context["resume_title"] = resume_title
+            context["resume_text"] = resume_text
+        except Exception:  # noqa: BLE001
+            logger.warning("advisor context resume failed", exc_info=True)
+
+        skill_list: list[str] = []
+        try:
+            skill_list = self._skill_name_list(user.id)
+            context["skill_names"] = ",".join(skill_list) if skill_list else None
+        except Exception:  # noqa: BLE001
+            logger.warning("advisor context skills failed", exc_info=True)
+
+        try:
+            context["stats"] = self._user_stats(user.id)
+        except Exception:  # noqa: BLE001
+            logger.warning("advisor context stats failed", exc_info=True)
+
+        try:
+            target = context.get("target_position")
+            context["related_jobs"] = self._related_jobs(
+                user.id,
+                target_position=str(target) if target else None,
+                skill_names=skill_list,
+            )
+        except Exception:  # noqa: BLE001
+            logger.warning("advisor context related_jobs failed", exc_info=True)
+            context["related_jobs"] = []
+
+        return context
+
+    def _latest_resume_snippet(self, user_id: int) -> tuple[str | None, str | None]:
+        resume = (
+            self.db.query(Resume)
+            .filter(Resume.user_id == user_id, Resume.is_deleted == 0)
+            .order_by(Resume.updated_at.desc(), Resume.id.desc())
+            .first()
+        )
+        if not resume:
+            return None, None
+        title = (resume.title or "").strip() or None
+        raw = (resume.raw_text or "").strip()
+        if raw:
+            return title, raw[:2000]
+        structured = (resume.structured_json or "").strip()
+        if structured:
+            return title, structured[:2000]
+        return title, None
+
+    def _skill_name_list(self, user_id: int) -> list[str]:
+        rows = (
+            self.db.query(UserSkill.skill_name)
+            .filter(UserSkill.user_id == user_id, UserSkill.is_deleted == 0)
+            .order_by(UserSkill.id.asc())
+            .all()
+        )
+        seen: set[str] = set()
+        names: list[str] = []
+        for (name,) in rows:
+            n = (name or "").strip()
+            if not n or n in seen:
+                continue
+            seen.add(n)
+            names.append(n)
+            if len(names) >= 30:
+                break
+        return names
+
+    def _user_stats(self, user_id: int) -> dict[str, Any]:
+        applications = (
+            self.db.query(JobApplication)
+            .filter(JobApplication.user_id == user_id, JobApplication.is_deleted == 0)
+            .count()
+        )
+        interviews = (
+            self.db.query(MockInterview)
+            .filter(MockInterview.user_id == user_id, MockInterview.is_deleted == 0)
+            .count()
+        )
+        matches = (
+            self.db.query(JobMatchRecord)
+            .filter(JobMatchRecord.user_id == user_id, JobMatchRecord.is_deleted == 0)
+            .count()
+        )
+        latest_score = None
+        latest = (
+            self.db.query(MockInterview)
+            .filter(
+                MockInterview.user_id == user_id,
+                MockInterview.is_deleted == 0,
+                MockInterview.status == "submitted",
+                MockInterview.evaluation_json.isnot(None),
+            )
+            .order_by(
+                MockInterview.submitted_at.desc(),
+                MockInterview.updated_at.desc(),
+                MockInterview.id.desc(),
+            )
+            .first()
+        )
+        if latest and latest.evaluation_json:
+            try:
+                payload = json.loads(latest.evaluation_json)
+                if isinstance(payload, dict) and payload.get("overall_score") is not None:
+                    latest_score = payload.get("overall_score")
+            except Exception:  # noqa: BLE001
+                latest_score = None
+        return {
+            "applications": int(applications),
+            "interviews": int(interviews),
+            "matches": int(matches),
+            "latest_interview_score": latest_score,
+        }
+
+    def _related_jobs(
+        self,
+        user_id: int,
+        *,
+        target_position: str | None,
+        skill_names: list[str],
+    ) -> list[dict[str, Any]]:
+        # user_id 可空视为系统岗；当前 schema 多为用户自有岗位库，故含本人岗位。
+        # source=demo/seed/system 且属本人的种子岗一并纳入。
+        base = self.db.query(JobPosition).filter(
+            JobPosition.is_deleted == 0,
+            or_(
+                JobPosition.user_id == user_id,
+                JobPosition.user_id.is_(None),
+            ),
+        )
+        collected: list[JobPosition] = []
+        seen: set[int] = set()
+
+        def _take(rows: list[JobPosition]) -> None:
+            for row in rows:
+                if row.id in seen:
+                    continue
+                seen.add(row.id)
+                collected.append(row)
+                if len(collected) >= 3:
+                    return
+
+        target = (target_position or "").strip()
+        if target:
+            rows = (
+                base.filter(JobPosition.title.like(f"%{target}%"))
+                .order_by(JobPosition.updated_at.desc(), JobPosition.id.desc())
+                .limit(3)
+                .all()
+            )
+            _take(rows)
+
+        if len(collected) < 3:
+            for skill in skill_names[:5]:
+                if len(collected) >= 3:
+                    break
+                like = f"%{skill}%"
+                rows = (
+                    base.filter(
+                        or_(
+                            JobPosition.title.like(like),
+                            JobPosition.required_skills_json.like(like),
+                        )
+                    )
+                    .order_by(JobPosition.updated_at.desc(), JobPosition.id.desc())
+                    .limit(3)
+                    .all()
+                )
+                _take(rows)
+
+        return [self._job_brief(j) for j in collected[:3]]
+
+    @staticmethod
+    def _job_brief(job: JobPosition) -> dict[str, Any]:
+        salary = (job.salary_text or "").strip() or None
+        if not salary and (job.salary_min is not None or job.salary_max is not None):
+            lo = job.salary_min if job.salary_min is not None else "?"
+            hi = job.salary_max if job.salary_max is not None else "?"
+            salary = f"{lo}~{hi}"
+        desc = (job.description or job.requirements or "").strip()
+        return {
+            "title": job.title,
+            "company_name": job.company_name,
+            "location": job.location,
+            "salary_text": salary,
+            "description": (desc[:500] if desc else None),
+        }
 
     def _owned(self, user: User, conv_id: int) -> AdvisorConversation:
         row = self.repo.get_conversation(conv_id, user.id)
