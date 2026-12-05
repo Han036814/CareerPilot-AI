@@ -96,6 +96,7 @@ const navGroups: { group: string; items: NavItem[] }[] = [
       { key: 'analysis', label: 'AI 简历分析', path: '/analysis', icon: 'spark' },
       { key: 'optimize', label: 'AI 简历优化', path: '/optimize', icon: 'wand', tag: 'AI', tagClass: 'tag-soft' },
       { key: 'interview', label: 'AI 模拟面试', path: '/interview', icon: 'mic' },
+      { key: 'intro-practice', label: '自我介绍训练', path: '/intro-practice', icon: 'mic' },
       { key: 'advisor', label: 'AI 求职顾问', path: '/advisor', icon: 'chat', tag: 'Beta', tagClass: 'tag-amber' },
     ],
   },
@@ -227,6 +228,13 @@ const activeKey = computed(() => {
   if (name === 'match-report' || name === 'match-history') return 'match'
   if (name === 'application-detail') return 'applications'
   if (name === 'interview-session' || name === 'interview-report') return 'interview'
+  if (
+    name === 'intro-practice-new' ||
+    name === 'intro-practice-session' ||
+    name === 'intro-practice-report'
+  ) {
+    return 'intro-practice'
+  }
   if (name === 'skills-gap') return 'skills'
   if (name.startsWith('learning')) return 'learning'
   return name

@@ -93,6 +93,30 @@ const routes: RouteRecordRaw[] = [
         meta: { title: '面试答题', group: '求职准备' },
       },
       {
+        path: 'intro-practice',
+        name: 'intro-practice',
+        component: () => import('@/views/intro-practice/IntroPracticeListView.vue'),
+        meta: { title: '自我介绍训练', group: '求职准备' },
+      },
+      {
+        path: 'intro-practice/new',
+        name: 'intro-practice-new',
+        component: () => import('@/views/intro-practice/IntroPracticeSessionView.vue'),
+        meta: { title: '准备自我介绍训练', group: '求职准备' },
+      },
+      {
+        path: 'intro-practice/:id/report',
+        name: 'intro-practice-report',
+        component: () => import('@/views/intro-practice/IntroPracticeReportView.vue'),
+        meta: { title: '自我介绍训练报告', group: '求职准备' },
+      },
+      {
+        path: 'intro-practice/:id',
+        name: 'intro-practice-session',
+        component: () => import('@/views/intro-practice/IntroPracticeSessionView.vue'),
+        meta: { title: '自我介绍训练', group: '求职准备' },
+      },
+      {
         path: 'jobs',
         name: 'jobs',
         component: () => import('@/views/jobs/JobsView.vue'),
