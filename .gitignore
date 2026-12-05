@@ -44,3 +44,10 @@ _probe_env.py
 /deploy/
 /mysql-data/
 *.bak
+
+# Local one-off migration/check scripts
+backend/_*.py
+frontend/src/utils/behaviorDashboardDisplay.mjs
+
+# Local working notes and renders (not part of the product)
+docs/
