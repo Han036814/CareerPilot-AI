@@ -45,16 +45,20 @@ request.interceptors.response.use(
 
     if (status === 401) {
       clearToken()
-      if (router.currentRoute.value.path !== '/login') {
+      const path = router.currentRoute.value.path
+      const fullPath = router.currentRoute.value.fullPath
+      const onAuthPage =
+        path === '/login' ||
+        path === '/register' ||
+        path === '/admin/login' ||
+        path === '/admin/register'
+      if (!onAuthPage) {
         ElMessage.error('登录已失效，请重新登录')
-        const fullPath = router.currentRoute.value.fullPath
-        const isAdmin = fullPath.startsWith('/admin')
-        router.replace({
-          path: '/login',
-          query: isAdmin
-            ? { portal: 'admin', redirect: fullPath }
-            : { redirect: fullPath },
-        })
+        if (path.startsWith('/admin')) {
+          router.replace({ path: '/admin/login', query: { redirect: fullPath } })
+        } else {
+          router.replace({ path: '/login', query: { redirect: fullPath } })
+        }
       }
     } else if (status === 403 && typeof message === 'string' && message.includes('额度')) {
       if (!quotaPromptOpen && router.currentRoute.value.path !== '/membership') {

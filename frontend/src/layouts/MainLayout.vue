@@ -38,7 +38,6 @@ const cachedViewNames = [
   'AdvisorView',
   'SkillsView',
   'LearningPathDetailView',
-  'ProfileView',
 ]
 
 const mobileOpen = ref(false)
@@ -76,6 +75,7 @@ const ICONS: Record<string, string> = {
   chart: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 19.5h16M7 16v-5M12 16V7M17 16v-8"/></svg>',
   crown: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M3 8l4 3 5-6 5 6 4-3-2 11H5L3 8z"/><path d="M5 19h14"/></svg>',
   user: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="8" r="3.8"/><path d="M4.5 20.5a7.5 7.5 0 0 1 15 0"/></svg>',
+  settings: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9c.3.6.9 1 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>',
 }
 
 function navIcon(name: string) {
@@ -120,21 +120,12 @@ const navGroups: { group: string; items: NavItem[] }[] = [
     group: '账户',
     items: [
       { key: 'membership', label: '会员中心', path: '/membership', icon: 'crown' },
-      { key: 'profile', label: '个人中心', path: '/profile', icon: 'user' },
+      { key: 'settings', label: '设置', path: '/settings', icon: 'settings' },
     ],
   },
 ]
 
-const visibleNavGroups = computed(() =>
-  navGroups.map((g) => {
-    if (g.group !== '账户') return g
-    const items = [...g.items]
-    if (auth.isAdmin) {
-      items.push({ key: 'admin', label: '管理员后台', path: '/admin/overview', icon: 'crown', tag: 'Admin' })
-    }
-    return { ...g, items }
-  }),
-)
+const visibleNavGroups = computed(() => navGroups)
 
 const flatNav = computed(() => visibleNavGroups.value.flatMap((g) => g.items))
 
@@ -660,9 +651,9 @@ onUnmounted(() => {
     <!-- User menu -->
     <div v-if="userMenuOpen" class="menu-scrim" @click="userMenuOpen = false">
       <div class="menu user-menu" @click.stop>
-        <button type="button" @click="go('/profile')">个人中心</button>
+        <button type="button" @click="go('/settings?section=profile')">个人资料</button>
+        <button type="button" @click="go('/settings')">设置</button>
         <button type="button" @click="go('/membership')">会员与额度</button>
-        <button v-if="auth.isAdmin" type="button" @click="go('/admin/overview')">管理员后台</button>
         <button type="button" class="danger" @click="onLogout">退出登录</button>
       </div>
     </div>

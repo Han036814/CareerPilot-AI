@@ -28,7 +28,6 @@ class RegisterRequest(BaseModel):
 class AdminRegisterRequest(BaseModel):
     email: str = Field(min_length=2, max_length=64)
     password: str = Field(min_length=8, max_length=72)
-    invite_code: str = Field(min_length=6, max_length=20)
 
     @field_validator("email")
     @classmethod

@@ -35,8 +35,14 @@ const routes: RouteRecordRaw[] = [
       {
         path: 'profile',
         name: 'profile',
-        component: () => import('@/views/account/ProfileView.vue'),
+        redirect: { path: '/settings', query: { section: 'profile' } },
         meta: { title: '个人中心', group: '账户' },
+      },
+      {
+        path: 'settings',
+        name: 'settings',
+        component: () => import('@/views/account/SettingsView.vue'),
+        meta: { title: '设置', group: '账户' },
       },
       {
         path: 'resumes',
@@ -223,7 +229,14 @@ const routes: RouteRecordRaw[] = [
   {
     path: '/admin/login',
     name: 'admin-login',
-    redirect: { path: '/login', query: { portal: 'admin' } },
+    component: () => import('@/views/admin/AdminLoginView.vue'),
+    meta: { public: true, title: '管理后台登录' },
+  },
+  {
+    path: '/admin/register',
+    name: 'admin-register',
+    component: () => import('@/views/admin/AdminRegisterView.vue'),
+    meta: { public: true, title: '管理员注册' },
   },
   {
     path: '/admin',
@@ -281,29 +294,38 @@ router.beforeEach(async (to) => {
   const auth = useAuthStore()
   await auth.bootstrap()
 
-  const isAdminRoute = to.path.startsWith('/admin')
-  document.title = isAdminRoute
+  const isAdminPath = to.path.startsWith('/admin')
+  document.title = isAdminPath
     ? `${String(to.meta.title || '管理后台')} · CareerPilot 管理后台`
     : `${String(to.meta.title || 'CareerPilot AI')} · CareerPilot AI`
 
   if (to.meta.public) {
-    if (auth.isAuthenticated && (to.name === 'login' || to.name === 'register')) {
-      return { path: auth.user?.role === 'admin' ? '/admin/overview' : '/dashboard' }
+    if (auth.isAuthenticated) {
+      if (
+        (to.name === 'admin-login' || to.name === 'admin-register') &&
+        auth.isAdmin
+      ) {
+        return { path: '/admin/overview' }
+      }
+      if (to.name === 'login' || to.name === 'register') {
+        return { path: '/dashboard' }
+      }
     }
     return true
   }
 
   if (to.meta.requiresAuth && !auth.isAuthenticated) {
-    return {
-      path: '/login',
-      query: isAdminRoute
-        ? { portal: 'admin', redirect: to.fullPath }
-        : { redirect: to.fullPath },
+    if (isAdminPath) {
+      return { path: '/admin/login', query: { redirect: to.fullPath } }
     }
+    return { path: '/login', query: { redirect: to.fullPath } }
   }
 
-  if ((to.meta.requiresAdmin || isAdminRoute) && auth.user?.role !== 'admin') {
-    return { path: '/dashboard' }
+  if (isAdminPath && auth.user?.role !== 'admin') {
+    return {
+      path: '/admin/login',
+      query: { denied: '1', redirect: to.fullPath },
+    }
   }
 
   return true

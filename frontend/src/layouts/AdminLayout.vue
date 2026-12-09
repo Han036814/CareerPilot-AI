@@ -59,7 +59,7 @@ async function onLogout() {
       type: 'warning',
     })
     await auth.logout()
-    router.replace({ path: '/login', query: { portal: 'admin' } })
+    router.replace('/admin/login')
   } catch {
     // cancelled
   }
@@ -90,8 +90,8 @@ onUnmounted(() => {
           </svg>
         </span>
         <div class="brand-text">
-          <b>CareerPilot</b>
-          <span>Admin Console</span>
+          <b>CareerPilot Console</b>
+          <span>运营管理后台</span>
         </div>
       </div>
 
@@ -135,7 +135,6 @@ onUnmounted(() => {
         </div>
         <div class="tb-actions">
           <span class="badge badge-demo">演示数据</span>
-          <a class="btn btn-sm btn-outline" href="#" @click.prevent="go('/dashboard')">返回用户端</a>
           <div class="tb-user">
             <span class="avatar">管</span>
             <div class="txt">

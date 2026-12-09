@@ -84,9 +84,9 @@ const todos = computed(() => {
   const items = [
     {
       text: '完善个人资料与求职意向',
-      meta: '个人中心',
+      meta: '设置 · 个人资料',
       done: !!auth.user?.profile?.target_position,
-      path: '/profile',
+      path: '/settings?section=profile',
     },
     {
       text: '上传或新建一份主投简历',
@@ -180,16 +180,16 @@ onMounted(async () => {
         <span class="eyebrow">{{ dateLine }}</span>
         <h1>{{ greeting }}，{{ auth.displayName }}。<em>{{ interviewHint }}</em></h1>
         <div class="welcome-meta">
-          <button class="chip is-link" type="button" @click="go('/profile')">目标：{{ target }}</button>
+          <button class="chip is-link" type="button" @click="go('/settings?section=profile')">目标：{{ target }}</button>
           <button class="chip is-link" type="button" @click="go('/match')">匹配均分 {{ overview?.average_match_score ?? '—' }}</button>
           <button class="chip is-link" type="button" @click="go('/membership')">{{ planName }}</button>
         </div>
       </div>
       <div class="welcome-side">
-        <button class="welcome-ring" type="button" title="完善个人资料" style="border: 0; background: transparent; padding: 0; cursor: pointer" @click="go('/profile')">
+        <button class="welcome-ring" type="button" title="完善个人资料" style="border: 0; background: transparent; padding: 0; cursor: pointer" @click="go('/settings?section=profile')">
           <ScoreRing :value="readiness" label="PROFILE" />
         </button>
-        <button class="stat-mini is-link" type="button" style="border: 0; background: transparent; text-align: left" @click="go('/profile')">
+        <button class="stat-mini is-link" type="button" style="border: 0; background: transparent; text-align: left" @click="go('/settings?section=profile')">
           <b>{{ readiness }}%</b><span>求职准备度</span>
         </button>
         <div class="divider-v" />
@@ -237,7 +237,7 @@ onMounted(async () => {
           <div class="card-body" style="padding-top: 8px">
             <div v-if="todoPending === 0" style="padding: 4px 8px 8px; font-size: 12.5px; line-height: 1.45">
               <div>本周起步任务全部完成</div>
-              <div class="tiny faint is-link" role="link" tabindex="0" @click="go('/profile')" @keydown.enter="go('/profile')">需要调整求职目标就去个人中心</div>
+              <div class="tiny faint is-link" role="link" tabindex="0" @click="go('/settings?section=profile')" @keydown.enter="go('/settings?section=profile')">需要调整求职目标就去设置 · 个人资料</div>
             </div>
             <div v-else class="checklist todo-readonly">
               <div

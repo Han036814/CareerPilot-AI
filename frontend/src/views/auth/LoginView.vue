@@ -1,10 +1,9 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { ElMessage } from 'element-plus'
 import { useAuthStore } from '@/stores/auth'
 
-type Portal = 'user' | 'admin'
 type OuterTab = 'qq' | 'phone'
 type AuthMethod = 'password' | 'code'
 
@@ -26,8 +25,6 @@ const showResetForm = ref(false)
 const codeSending = ref(false)
 const codeCountdown = ref(0)
 let codeTimer: number | undefined
-
-const portal = ref<Portal>(route.query.portal === 'admin' ? 'admin' : 'user')
 
 const clockText = ref('--:--:--')
 const sessionId = ref('CP-····-····')
@@ -106,18 +103,14 @@ const form = reactive({
   remember: true,
 })
 
-const isPhoneTab = computed(() => portal.value === 'user' && outerTab.value === 'phone')
-const isCodeLogin = computed(() => portal.value === 'user' && authMethod.value === 'code')
-const emailLabel = computed(() => (portal.value === 'admin' ? '账号' : 'QQ 邮箱'))
-const emailPlaceholder = computed(() =>
-  portal.value === 'admin' ? '请输入管理员账号' : '例如 123456@qq.com',
-)
+const isPhoneTab = computed(() => outerTab.value === 'phone')
+const isCodeLogin = computed(() => authMethod.value === 'code')
+const emailLabel = 'QQ 邮箱'
+const emailPlaceholder = '例如 123456@qq.com'
 const codeBtnLabel = computed(() =>
   codeCountdown.value > 0 ? `${codeCountdown.value}s 后重发` : '获取验证码',
 )
-const registerLink = computed(() =>
-  portal.value === 'admin' ? { path: '/register', query: { portal: 'admin' } } : { path: '/register' },
-)
+const registerLink = { path: '/register' }
 const cardTitle = computed(() => (showResetForm.value ? '重置密码' : '欢迎回来'))
 const cardSub = computed(() => {
   if (showResetForm.value) {
@@ -125,7 +118,7 @@ const cardSub = computed(() => {
       ? '通过手机号短信验证码设置新密码。'
       : '通过 QQ 邮箱验证码设置新密码。'
   }
-  return portal.value === 'admin' ? '使用管理员账号与密码登录后台。' : '选择 QQ 邮箱或手机号登录。'
+  return '选择 QQ 邮箱或手机号登录。'
 })
 
 function clearFieldErrors() {
@@ -142,14 +135,6 @@ function resetFormFields() {
   form.password2 = ''
   form.phone = ''
   form.code = ''
-}
-
-function switchPortalMode(_next?: Portal) {
-  clearFieldErrors()
-  resetFormFields()
-  outerTab.value = 'qq'
-  authMethod.value = 'password'
-  showResetForm.value = false
 }
 
 function openResetForm() {
@@ -187,16 +172,6 @@ function setAuthMethod(next: AuthMethod) {
   form.code = ''
   form.password = ''
   authMethod.value = next
-}
-
-function setPortal(next: Portal) {
-  if (portal.value === next) return
-  portal.value = next
-  const query = { ...route.query }
-  if (next === 'admin') query.portal = 'admin'
-  else delete query.portal
-  router.replace({ path: '/login', query })
-  switchPortalMode(next)
 }
 
 function isQqEmail(email: string) {
@@ -288,14 +263,10 @@ function validate() {
   }
 
   const email = form.email.trim()
-  if (portal.value === 'admin') {
-    if (email.length < 2) emailErr.value = '请输入账号'
-  } else {
-    const emailOk = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
-    if (!emailOk) emailErr.value = '请输入有效的邮箱地址'
-    else if (!isQqEmail(email)) {
-      emailErr.value = 'QQ 邮箱登录仅支持 @qq.com 或 @foxmail.com'
-    }
+  const emailOk = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
+  if (!emailOk) emailErr.value = '请输入有效的邮箱地址'
+  else if (!isQqEmail(email)) {
+    emailErr.value = 'QQ 邮箱登录仅支持 @qq.com 或 @foxmail.com'
   }
   if (isCodeLogin.value) {
     if (!/^\d{6}$/.test(form.code.trim())) codeErr.value = '请输入 6 位数字验证码'
@@ -307,11 +278,8 @@ function validate() {
 
 function resolveRedirect(defaultPath: string) {
   const redirect = typeof route.query.redirect === 'string' ? route.query.redirect : ''
-  if (!redirect) return defaultPath
-  const isAdminTarget = redirect.startsWith('/admin')
-  if (portal.value === 'admin') return isAdminTarget ? redirect : defaultPath
-  if (isAdminTarget) return defaultPath
-  return redirect
+  if (redirect) return redirect
+  return defaultPath
 }
 
 function validateReset() {
@@ -372,18 +340,6 @@ async function onSubmit() {
   if (!validate()) return
   loading.value = true
   try {
-    if (portal.value === 'admin') {
-      await auth.login({ email: form.email.trim(), password: form.password }, form.remember)
-      if (auth.user?.role !== 'admin') {
-        await auth.logout()
-        ElMessage.error('请切换到用户端登录')
-        return
-      }
-      ElMessage.success('管理员登录成功')
-      await router.replace(resolveRedirect('/admin/overview'))
-      return
-    }
-
     if (isPhoneTab.value) {
       if (isCodeLogin.value) {
         await auth.loginBySmsCode(
@@ -401,12 +357,6 @@ async function onSubmit() {
     } else {
       await auth.loginQqEmail({ email: form.email.trim(), password: form.password }, form.remember)
     }
-
-    if (auth.user?.role === 'admin') {
-      await auth.logout()
-      ElMessage.error('请切换到管理端登录')
-      return
-    }
     ElMessage.success('登录成功')
     await router.replace(resolveRedirect('/dashboard'))
   } catch (err: unknown) {
@@ -418,25 +368,8 @@ async function onSubmit() {
 }
 
 function onForgot() {
-  if (portal.value === 'admin') {
-    ElMessageBox.alert('请联系管理员重置密码，或使用已注册邮箱重新注册。', '忘记密码', {
-      confirmButtonText: '知道了',
-    })
-    return
-  }
   openResetForm()
 }
-
-watch(
-  () => route.query.portal,
-  (value) => {
-    const next: Portal = value === 'admin' ? 'admin' : 'user'
-    if (portal.value !== next) {
-      portal.value = next
-      switchPortalMode(next)
-    }
-  },
-)
 
 onMounted(() => {
   reduceMotion.value = window.matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -667,7 +600,7 @@ onUnmounted(() => {
         </template>
 
         <template v-else>
-          <div v-if="portal === 'user'" class="login-mode-tabs" role="tablist">
+          <div class="login-mode-tabs" role="tablist">
             <button
               type="button"
               class="mode-tab"
@@ -697,7 +630,7 @@ onUnmounted(() => {
                 id="email"
                 v-model="form.email"
                 class="input"
-                :type="portal === 'admin' ? 'text' : 'email'"
+                type="email"
                 :placeholder="emailPlaceholder"
                 autocomplete="username"
               />
@@ -782,22 +715,19 @@ onUnmounted(() => {
             <div v-if="pwErr" class="error-text">{{ pwErr }}</div>
           </div>
 
-          <p class="auth-method-switch tiny" :class="{ 'is-placeholder': portal === 'admin' }">
-            <template v-if="portal === 'user'">
-              <a
-                v-if="!isCodeLogin"
-                class="link"
-                href="#"
-                @click.prevent="setAuthMethod('code')"
-              >使用验证码登录</a>
-              <a
-                v-else
-                class="link"
-                href="#"
-                @click.prevent="setAuthMethod('password')"
-              >使用密码登录</a>
-            </template>
-            <span v-else aria-hidden="true">使用验证码登录</span>
+          <p class="auth-method-switch tiny">
+            <a
+              v-if="!isCodeLogin"
+              class="link"
+              href="#"
+              @click.prevent="setAuthMethod('code')"
+            >使用验证码登录</a>
+            <a
+              v-else
+              class="link"
+              href="#"
+              @click.prevent="setAuthMethod('password')"
+            >使用密码登录</a>
           </p>
 
           <div class="auth-alt">
@@ -811,19 +741,6 @@ onUnmounted(() => {
           <button class="btn btn-primary btn-lg btn-block" type="submit" :class="{ 'btn-loading': loading }" :disabled="loading">
             登录
           </button>
-
-          <div class="auth-split">切换登录门户</div>
-          <div class="sso-row">
-            <button class="btn btn-outline" type="button" :class="{ active: portal === 'user' }" @click="setPortal('user')">
-              用户端
-            </button>
-            <button class="btn btn-outline" type="button" :class="{ active: portal === 'admin' }" @click="setPortal('admin')">
-              管理端
-            </button>
-          </div>
-          <p class="tiny faint" style="margin-top: 10px; line-height: 1.55">
-            用户端：求职工作台 · 管理端：管理后台 · QQ 邮箱：可用
-          </p>
 
           <p class="auth-legal">
             还没有账号？<router-link class="link" :to="registerLink">免费注册</router-link><br />

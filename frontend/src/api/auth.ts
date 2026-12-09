@@ -45,7 +45,6 @@ export function registerApi(data: {
 export function registerAdminApi(data: {
   email: string
   password: string
-  invite_code: string
 }) {
   return request.post<ApiResponse<TokenPayload>>('/api/v1/auth/register/admin', data)
 }

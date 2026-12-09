@@ -20,3 +20,12 @@ export function clearToken(): void {
 export function isRemembered(): boolean {
   return localStorage.getItem(REMEMBER_KEY) !== '0'
 }
+
+export function setRememberPreference(remember: boolean): void {
+  const token = getToken()
+  if (token) {
+    setToken(token, remember)
+  } else {
+    localStorage.setItem(REMEMBER_KEY, remember ? '1' : '0')
+  }
+}

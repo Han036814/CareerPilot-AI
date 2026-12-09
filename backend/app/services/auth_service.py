@@ -77,12 +77,6 @@ class AuthService:
         return self._token_response(user)
 
     def register_admin(self, payload: AdminRegisterRequest) -> TokenResponse:
-        expected = (settings.admin_register_code or "").strip()
-        if not expected or payload.invite_code.strip() != expected:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="内部验证码错误",
-            )
         account = str(payload.email).strip().lower()
         if self.repo.get_by_email(account):
             raise HTTPException(
